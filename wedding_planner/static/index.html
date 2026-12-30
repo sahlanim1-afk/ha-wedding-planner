@@ -405,7 +405,7 @@
           <div class="card">
             <div class="between" style="margin-bottom:6px">
               <span class="pill pill-blue">🇺🇸 Event 2</span>
-              <span class="small muted">${esc(s.cleveland_date || "Date TBD")}</span>
+              <span class="small muted">${esc(s.cleveland_date || "Date TBD")}${s.cleveland_time ? " • " + esc(formatTime12(s.cleveland_time)) : ""}</span>
             </div>
             <h3 style="margin:6px 0">${esc(s.cleveland_title || "Cleveland Reception")}</h3>
             <p class="muted" style="margin:0;line-height:1.5">${esc(s.cleveland_details || "")}</p>
@@ -455,6 +455,7 @@
                   <div class="row">
                     <label class="small muted"><input type="checkbox" id="rsvp-diet-${g.id}" ${g.dietary_restrictions ? "checked" : ""}/> Dietary</label>
                     <label class="small muted"><input type="checkbox" id="rsvp-child-${g.id}" ${g.child_under_8 ? "checked" : ""}/> Child &lt;8</label>
+                    ${inv.guests.length > 1 ? `<button class="btn btn-sm btn-danger" onclick="removeRsvpGuest(${g.id}, '${esc((g.first_name + " " + g.last_name).trim() || ("Guest #" + (i+1)))}')">Remove</button>` : ""}
                   </div>
                 </div>
                 <div class="field-grid">
@@ -832,6 +833,7 @@
               <div><label class="field-lbl">Lebanon Wedding Date (YYYY-MM-DD)</label><input id="set-leb-date" class="input" value="${esc(s.lebanon_date)}" /></div>
               <div><label class="field-lbl">Lebanon Wedding Time (24h, e.g. 16:00)</label><input id="set-leb-time" type="time" class="input" value="${esc(s.lebanon_time || "16:00")}" /></div>
               <div><label class="field-lbl">Cleveland Reception Date</label><input id="set-cle-date" class="input" value="${esc(s.cleveland_date)}" /></div>
+              <div><label class="field-lbl">Cleveland Reception Time (optional)</label><input id="set-cle-time" type="time" class="input" value="${esc(s.cleveland_time || "")}" /></div>
               <div><label class="field-lbl">WhatsApp RSVP Number (with country code)</label><input id="set-wa" class="input" placeholder="e.g. 12165551234" value="${esc(s.whatsapp_number)}" /></div>
               <div><label class="field-lbl">SMS RSVP Number</label><input id="set-sms" class="input" placeholder="e.g. +12165551234" value="${esc(s.sms_number)}" /></div>
               <div>
@@ -940,6 +942,21 @@
         renderPage();
         toast(e.message);
       }
+    }
+
+    async function removeRsvpGuest(guestId, guestName) {
+      const inv = state.rsvpInv;
+      if (!inv || inv.guests.length <= 1) return toast("At least one guest must remain on the invitation.");
+      if (!confirm(`Remove "${guestName}" from this invitation?`)) return;
+      try {
+        await api("api/public/rsvp/submit", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ rsvp_code: inv.rsvp_code, guests: [], remove_guest_ids: [guestId] }),
+        });
+        toast(`Removed ${guestName} from invitation`);
+        await lookupRsvp(inv.rsvp_code);
+      } catch (e) { toast(e.message); }
     }
 
     async function submitPublicRsvp() {
@@ -1319,6 +1336,7 @@
             lebanon_date: document.getElementById("set-leb-date").value,
             lebanon_time: document.getElementById("set-leb-time").value,
             cleveland_date: document.getElementById("set-cle-date").value,
+            cleveland_time: document.getElementById("set-cle-time").value,
             whatsapp_number: document.getElementById("set-wa").value,
             sms_number: document.getElementById("set-sms").value,
             lebanon_details: document.getElementById("set-leb-det").value,
