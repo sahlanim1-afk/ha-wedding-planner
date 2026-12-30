@@ -1,0 +1,16 @@
+{
+  "name": "Wedding Guest List",
+  "short_name": "Wedding",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#0e1016",
+  "theme_color": "#0e1016",
+  "icons": [
+    {
+      "src": "./static/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
