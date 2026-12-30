@@ -246,6 +246,24 @@ def init_db() -> None:
         )
         """
     )
+    cur.execute(
+        """
+        CREATE TABLE IF NOT EXISTS site_visits (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            timestamp TEXT NOT NULL,
+            path TEXT NOT NULL,
+            ip TEXT NOT NULL DEFAULT '',
+            country TEXT NOT NULL DEFAULT '',
+            device_type TEXT NOT NULL DEFAULT 'Desktop',
+            os_name TEXT NOT NULL DEFAULT '',
+            browser TEXT NOT NULL DEFAULT '',
+            username TEXT NOT NULL DEFAULT '',
+            invitation_name TEXT NOT NULL DEFAULT '',
+            referrer TEXT NOT NULL DEFAULT '',
+            user_agent TEXT NOT NULL DEFAULT ''
+        )
+        """
+    )
 
     # Non-destructive migrations from v1/v2 -> v3
     ensure_column(conn, "invitations", "address", "TEXT NOT NULL DEFAULT ''")
@@ -569,6 +587,77 @@ def normalize_phone(p: str) -> str:
     return re.sub(r"\D+", "", p or "")
 
 
+def parse_user_agent(ua: str) -> tuple[str, str, str]:
+    u = (ua or "").lower()
+    if any(b in u for b in ("bot", "crawler", "spider", "slurp", "headless", "curl/", "wget/", "python-requests")):
+        return "Bot", "Bot", "Bot"
+    if "ipad" in u or "tablet" in u:
+        dev = "Tablet"
+    elif any(m in u for m in ("iphone", "android", "mobile")):
+        dev = "Mobile"
+    else:
+        dev = "Desktop"
+
+    if "iphone" in u:
+        os_name = "iPhone"
+    elif "ipad" in u:
+        os_name = "iPad"
+    elif "android" in u:
+        os_name = "Android"
+    elif "windows" in u:
+        os_name = "Windows"
+    elif "mac os x" in u or "macintosh" in u:
+        os_name = "macOS"
+    elif "linux" in u:
+        os_name = "Linux"
+    else:
+        os_name = "Other"
+
+    if "whatsapp" in u:
+        br = "WhatsApp"
+    elif "edg/" in u or "edga/" in u or "edgios/" in u:
+        br = "Edge"
+    elif "crios/" in u or ("chrome/" in u and "edg/" not in u):
+        br = "Chrome"
+    elif "firefox/" in u or "fxios/" in u:
+        br = "Firefox"
+    elif "safari/" in u and "chrome/" not in u:
+        br = "Safari"
+    else:
+        br = "Browser"
+    return dev, os_name, br
+
+
+def record_visit(request: Request, user: dict, path: str, invitation_name: str = "") -> None:
+    try:
+        if is_ingress_request(request):
+            return
+        ua = request.headers.get("User-Agent") or ""
+        dev, os_name, br = parse_user_agent(ua)
+        if dev == "Bot":
+            return
+        ip = (
+            request.headers.get("CF-Connecting-IP")
+            or (request.headers.get("X-Forwarded-For") or "").split(",")[0].strip()
+            or (request.client.host if request.client else "")
+        )
+        country = (request.headers.get("CF-IPCountry") or "").upper()
+        ref = (request.headers.get("Referer") or "")[:200]
+        uname = user.get("display_name", "") if user.get("authenticated") else ""
+        conn = get_db()
+        conn.execute(
+            """
+            INSERT INTO site_visits (timestamp, path, ip, country, device_type, os_name, browser, username, invitation_name, referrer, user_agent)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (datetime.utcnow().isoformat() + "Z", path[:120], ip[:64], country[:8], dev, os_name, br, uname[:60], invitation_name[:120], ref, ua[:300]),
+        )
+        conn.commit()
+        conn.close()
+    except Exception:
+        pass
+
+
 # ---------- Page & Static Routes ----------
 
 @app.get("/", response_class=HTMLResponse)
@@ -577,7 +666,15 @@ def normalize_phone(p: str) -> str:
 @app.get("/photos", response_class=HTMLResponse)
 @app.get("/guests", response_class=HTMLResponse)
 @app.get("/admin", response_class=HTMLResponse)
-async def root():
+async def root(request: Request, code: Optional[str] = None, user: dict = Depends(resolve_user)):
+    inv_name = ""
+    if code:
+        conn = get_db()
+        r = conn.execute("SELECT invitation_name FROM invitations WHERE upper(rsvp_code) = ?", (code.strip().upper(),)).fetchone()
+        conn.close()
+        if r:
+            inv_name = r["invitation_name"]
+    record_visit(request, user, request.url.path, inv_name)
     return HTMLResponse((STATIC_DIR / "index.html").read_text(encoding="utf-8"))
 
 
@@ -700,7 +797,7 @@ async def public_site(user: dict = Depends(resolve_user)):
 
 
 @app.get("/api/public/rsvp/lookup")
-async def public_rsvp_lookup(code: Optional[str] = None, q: Optional[str] = None):
+async def public_rsvp_lookup(request: Request, code: Optional[str] = None, q: Optional[str] = None, user: dict = Depends(resolve_user)):
     conn = get_db()
     inv = None
     c_clean = (code or "").strip().upper()
@@ -760,6 +857,7 @@ async def public_rsvp_lookup(code: Optional[str] = None, q: Optional[str] = None
         ).fetchall()
     ]
     conn.close()
+    record_visit(request, user, f"/rsvp (lookup: {inv['rsvp_code']})", inv["invitation_name"])
     return {
         "invitation": {
             "id": inv["id"],
@@ -1702,6 +1800,55 @@ async def get_audit_log(limit: int = 200, user: dict = Depends(require_perm("can
     rows = [dict(r) for r in conn.execute("SELECT * FROM audit_log ORDER BY id DESC LIMIT ?", (min(limit, 1000),)).fetchall()]
     conn.close()
     return {"logs": rows}
+
+
+@app.get("/api/admin/traffic")
+async def get_traffic(limit: int = 200, user: dict = Depends(require_perm("can_view_audit"))):
+    conn = get_db()
+    all_rows = conn.execute("SELECT * FROM site_visits ORDER BY id DESC LIMIT 5000").fetchall()
+    conn.close()
+
+    today_prefix = datetime.utcnow().strftime("%Y-%m-%d")
+    unique_ips = set()
+    today_count = 0
+    mobile_count = 0
+    desktop_count = 0
+    by_country: dict[str, int] = {}
+
+    for r in all_rows:
+        if r["ip"]:
+            unique_ips.add(r["ip"])
+        if (r["timestamp"] or "").startswith(today_prefix):
+            today_count += 1
+        if r["device_type"] in ("Mobile", "Tablet"):
+            mobile_count += 1
+        else:
+            desktop_count += 1
+        c = r["country"] or "Local"
+        by_country[c] = by_country.get(c, 0) + 1
+
+    visits = [dict(r) for r in all_rows[: min(limit, 500)]]
+    return {
+        "summary": {
+            "total_visits": len(all_rows),
+            "unique_visitors": len(unique_ips),
+            "today_visits": today_count,
+            "mobile_visits": mobile_count,
+            "desktop_visits": desktop_count,
+            "by_country": sorted([{"country": k, "count": v} for k, v in by_country.items()], key=lambda x: -x["count"]),
+        },
+        "visits": visits,
+    }
+
+
+@app.delete("/api/admin/traffic")
+async def clear_traffic(user: dict = Depends(require_perm("can_manage_users"))):
+    conn = get_db()
+    conn.execute("DELETE FROM site_visits")
+    log_change(conn, user["display_name"], "delete", "traffic", "all", "Cleared site traffic log")
+    conn.commit()
+    conn.close()
+    return {"ok": True}
 
 
 # ---------- Phase 2 Ready Webhooks (WhatsApp / SMS Text-to-RSVP) ----------
