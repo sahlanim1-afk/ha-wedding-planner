@@ -796,17 +796,23 @@ async def public_rsvp_submit(payload: dict):
         diet = 1 if gu.get("dietary_restrictions", row["dietary_restrictions"]) else 0
         child = 1 if gu.get("child_under_8", row["child_under_8"]) else 0
         notes = str(gu.get("notes", row["notes"]) or "").strip()
+        new_fn = str(gu.get("first_name", row["first_name"]) or "").strip()[:60]
+        new_ln = str(gu.get("last_name", row["last_name"]) or "").strip()[:60]
+        if not new_fn and not new_ln:
+            new_fn, new_ln = row["first_name"], row["last_name"]
 
         conn.execute(
             """
             UPDATE guests
-            SET lebanon_rsvp=?, cleveland_rsvp=?, dietary_restrictions=?, child_under_8=?, notes=?
+            SET first_name=?, last_name=?, lebanon_rsvp=?, cleveland_rsvp=?, dietary_restrictions=?, child_under_8=?, notes=?
             WHERE id=?
             """,
-            (leb_rsvp, cle_rsvp, diet, child, notes, gid),
+            (new_fn, new_ln, leb_rsvp, cle_rsvp, diet, child, notes, gid),
         )
-        name = f"{row['first_name']} {row['last_name']}".strip()
-        updated_summaries.append(f"{name}: LB={leb_rsvp}, CLE={cle_rsvp}")
+        old_name = f"{row['first_name']} {row['last_name']}".strip()
+        name = f"{new_fn} {new_ln}".strip()
+        name_note = f" (renamed from {old_name})" if name != old_name else ""
+        updated_summaries.append(f"{name}{name_note}: LB={leb_rsvp}, CLE={cle_rsvp}")
 
     if removed_names:
         updated_summaries.append("Removed guests: " + ", ".join(removed_names))
