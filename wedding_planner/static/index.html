@@ -79,6 +79,7 @@
       position: relative; overflow: hidden; padding: 0; min-height: 460px;
       display: flex; align-items: center; justify-content: flex-end;
       background: radial-gradient(circle at 82% 20%, rgba(212, 175, 55, 0.11), transparent 55%), var(--surface);
+      transition: min-height 0.35s ease;
     }
     .hero-photo-layer {
       position: absolute; top: 0; bottom: 0; left: 0; width: 62%;
@@ -98,22 +99,11 @@
     }
     .hero-mute-btn:hover { border-color: var(--accent); }
     .hero-banner.expanded {
-      display: block !important; min-height: auto !important; padding: 0 !important;
-    }
-    .hero-banner.expanded .hero-photo-layer {
-      position: relative !important; width: 100% !important; height: auto !important;
-      -webkit-mask-image: none !important; mask-image: none !important;
-      background: #000;
+      min-height: min(82vh, 780px) !important;
     }
     .hero-banner.expanded .hero-photo-layer video {
-      width: 100%; height: auto; max-height: 82vh; object-fit: contain !important; margin: 0 auto;
-    }
-    .hero-banner.expanded .hero-photo-vignette { display: none !important; }
-    .hero-banner.expanded .hero-content {
-      width: 100% !important; padding: 20px 18px 24px !important; margin-top: 0 !important;
-    }
-    .hero-banner.expanded .hero-controls {
-      top: 14px; bottom: auto; left: 14px;
+      object-fit: contain !important;
+      object-position: left center !important;
     }
     .hero-edit-btn {
       position: absolute; right: 14px; top: 14px; z-index: 4;
@@ -541,14 +531,14 @@
           <section id="hero-banner-el" class="card hero-banner ${state.heroExpanded ? "expanded" : ""}" style="min-height:${hc.height}px">
             <div id="hero-layer-el" class="hero-photo-layer" style="width:${hc.width}%;-webkit-mask-image:${maskCss};mask-image:${maskCss};">
               ${heroMedia.media_type === "video"
-                ? `<video id="hero-video-el" src="${API_BASE}${esc(heroMedia.url)}" autoplay ${state.heroMuted ? "muted" : ""} ${hc.mode === "cycle" && featVideos.length > 1 ? "" : "loop"} playsinline ${state.heroExpanded ? "controls" : ""} ${hc.mode === "cycle" && featVideos.length > 1 ? 'onended="nextHeroVideo()"' : ""} style="object-fit:${hc.fit};object-position:${hc.posX}% ${hc.posY}%"></video>`
+                ? `<video id="hero-video-el" src="${API_BASE}${esc(heroMedia.url)}" autoplay ${state.heroMuted ? "muted" : ""} ${hc.mode === "cycle" && featVideos.length > 1 ? "" : "loop"} playsinline ${hc.mode === "cycle" && featVideos.length > 1 ? 'onended="nextHeroVideo()"' : ""} style="object-fit:${hc.fit};object-position:${hc.posX}% ${hc.posY}%"></video>`
                 : `<img id="hero-img-el" src="${API_BASE}${esc(heroMedia.url)}" alt="${esc(heroMedia.caption || "Engagement")}" style="object-fit:${hc.fit};object-position:${hc.posX}% ${hc.posY}%" />`}
             </div>
             <div id="hero-vig-el" class="hero-photo-vignette" style="background:${vigCss}"></div>
             ${heroMedia.media_type === "video" ? `
               <div class="hero-controls">
                 <button class="hero-mute-btn" onclick="toggleHeroMute()">${state.heroMuted ? "🔇 Unmute" : "🔊 Mute"}</button>
-                <button class="hero-mute-btn" onclick="toggleHeroExpand()">${state.heroExpanded ? "⤡ Collapse" : "⤢ Expand Video"}</button>
+                <button id="hero-expand-btn" class="hero-mute-btn" onclick="toggleHeroExpand()">${state.heroExpanded ? "⤡ Collapse" : "⤢ Expand Video"}</button>
               </div>
             ` : ""}
             ${perms().is_admin ? `<button class="hero-edit-btn" onclick="toggleHeroEditor()">🎨 ${state.heroEditOpen ? "Close Fine-Tune" : "Fine-Tune Hero"}</button>` : ""}
@@ -1442,19 +1432,11 @@
     }
 
     function toggleHeroExpand() {
-      const v = document.getElementById("hero-video-el");
-      const curT = v ? v.currentTime : 0;
-      const wasPaused = v ? v.paused : false;
       state.heroExpanded = !state.heroExpanded;
-      renderPage();
-      setTimeout(() => {
-        const nv = document.getElementById("hero-video-el");
-        if (nv) {
-          nv.currentTime = curT;
-          nv.muted = state.heroMuted;
-          if (!wasPaused) nv.play().catch(() => {});
-        }
-      }, 40);
+      const b = document.getElementById("hero-banner-el");
+      const btn = document.getElementById("hero-expand-btn");
+      if (b) b.classList.toggle("expanded", state.heroExpanded);
+      if (btn) btn.textContent = state.heroExpanded ? "⤡ Collapse" : "⤢ Expand Video";
     }
 
     function nextHeroVideo() {
