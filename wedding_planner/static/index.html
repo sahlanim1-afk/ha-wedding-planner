@@ -1,0 +1,515 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0e1016" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <title>Wedding Guest List</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" href="./static/icon.svg" type="image/svg+xml" />
+  <style>
+    :root {
+      --bg: #0e1016;
+      --surface: #151822;
+      --surface2: #1c202e;
+      --border: rgba(255,255,255,0.08);
+      --text: #f3f4f6;
+      --muted: #9ca3af;
+      --accent: #3b82f6;
+      --pink: #ec4899;
+      --green: #10b981;
+      --amber: #f59e0b;
+      --red: #ef4444;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body {
+      margin: 0; background: var(--bg); color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      padding-bottom: 48px;
+    }
+    .wrap { max-width: 980px; margin: 0 auto; padding: 16px 14px; }
+
+    header {
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+      gap: 10px; margin-bottom: 14px;
+    }
+    .brand h1 { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -0.3px; }
+    .brand small { color: var(--muted); font-size: 12px; display: block; margin-top: 2px; }
+    .hdr-btns { display: flex; gap: 8px; flex-wrap: wrap; }
+
+    .btn {
+      background: var(--surface2); color: var(--text); border: 1px solid var(--border);
+      border-radius: 10px; padding: 8px 13px; font-size: 13px; font-weight: 600;
+      cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
+    }
+    .btn:hover { border-color: var(--accent); }
+    .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .btn.green { background: rgba(16,185,129,0.16); border-color: rgba(16,185,129,0.45); color: #34d399; }
+    .btn.amber { background: rgba(245,158,11,0.16); border-color: rgba(245,158,11,0.45); color: #fbbf24; }
+    .btn.danger { background: rgba(239,68,68,0.14); border-color: rgba(239,68,68,0.38); color: #f87171; }
+    .btn.sm { padding: 5px 10px; font-size: 12px; }
+
+    /* KPIs */
+    .kpi-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 12px; }
+    .kpi {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 13px 15px;
+    }
+    .kpi span { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; }
+    .kpi b { display: block; font-size: 26px; margin-top: 3px; font-weight: 700; }
+    .kpi small { font-size: 11px; color: var(--muted); }
+    .kpi.clickable { cursor: pointer; }
+    .kpi.active { border-color: var(--amber); background: rgba(245,158,11,0.09); }
+
+    /* Filters */
+    .toolbar {
+      display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px;
+    }
+    .search-in {
+      flex: 1; min-width: 200px; background: var(--surface); color: var(--text);
+      border: 1px solid var(--border); border-radius: 11px; padding: 10px 13px;
+      font-size: 14px; outline: none;
+    }
+    .search-in:focus { border-color: var(--accent); }
+    .fam-chips { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 14px; }
+    .chip {
+      background: var(--surface); border: 1px solid var(--border); color: var(--muted);
+      border-radius: 999px; padding: 5px 12px; font-size: 12px; font-weight: 600; cursor: pointer;
+    }
+    .chip.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+    /* Accordion */
+    .acc {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 15px; margin-bottom: 9px; overflow: hidden;
+      transition: border-color 0.15s;
+    }
+    .acc.open { border-color: rgba(59,130,246,0.45); }
+    .acc-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 13px 15px; cursor: pointer; user-select: none;
+    }
+    .acc-head:hover { background: rgba(255,255,255,0.02); }
+    .acc-left { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; }
+    .chev {
+      font-size: 14px; color: var(--muted); transition: transform 0.18s; width: 16px; text-align: center;
+      flex-shrink: 0;
+    }
+    .acc.open .chev { transform: rotate(90deg); color: #60a5fa; }
+    .inv-info { min-width: 0; }
+    .inv-name { font-size: 15px; font-weight: 700; display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+    .inv-sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .pill {
+      font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px;
+      background: var(--surface2); border: 1px solid var(--border); color: #d1d5db;
+    }
+    .pill.cnt { background: rgba(59,130,246,0.16); border-color: rgba(59,130,246,0.4); color: #93c5fd; }
+    .pill.fu { background: rgba(245,158,11,0.18); border-color: rgba(245,158,11,0.45); color: #fbbf24; }
+    .acc-right { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+    .icon-btn {
+      background: var(--surface2); border: 1px solid var(--border); color: var(--muted);
+      border-radius: 8px; padding: 5px 8px; font-size: 12px; cursor: pointer;
+    }
+    .icon-btn:hover { color: var(--text); border-color: var(--accent); }
+    .icon-btn.del:hover { color: #f87171; border-color: var(--red); }
+
+    .acc-body {
+      display: none; border-top: 1px solid var(--border);
+      padding: 12px 14px 14px; background: #11141c;
+    }
+    .acc.open .acc-body { display: block; }
+
+    /* Individual Guest Card */
+    .guest-card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 12px; padding: 11px 12px; margin-bottom: 8px;
+    }
+    .guest-card.fu { border-color: rgba(245,158,11,0.4); }
+    .guest-top {
+      display: flex; justify-content: space-between; align-items: center; gap: 8px;
+      margin-bottom: 8px;
+    }
+    .guest-idx { font-size: 12px; font-weight: 700; color: #93c5fd; }
+    .guest-actions { display: flex; align-items: center; gap: 10px; }
+    .fu-toggle {
+      display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--muted); cursor: pointer;
+    }
+    .fu-toggle input { width: 15px; height: 15px; accent-color: var(--amber); }
+    .g-grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 7px; margin-bottom: 7px; }
+    .g-grid-3 { display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 7px; }
+    .g-field label { display: block; font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.4px; margin-bottom: 3px; }
+    .g-field input {
+      width: 100%; background: var(--surface2); color: var(--text);
+      border: 1px solid var(--border); border-radius: 8px; padding: 7px 9px;
+      font-size: 13px; font-family: inherit; outline: none;
+    }
+    .g-field input:focus { border-color: var(--accent); }
+
+    /* Modal */
+    .modal-bg {
+      position: fixed; inset: 0; background: rgba(0,0,0,0.72); backdrop-filter: blur(4px);
+      display: none; align-items: center; justify-content: center; padding: 14px; z-index: 100;
+    }
+    .modal-bg.show { display: flex; }
+    .modal {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 18px;
+      width: 100%; max-width: 460px; padding: 18px;
+    }
+    .modal h2 { margin: 0 0 14px; font-size: 18px; }
+    .m-field { margin-bottom: 11px; }
+    .m-field label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; font-weight: 600; }
+    .m-field input, .m-field select, .m-field textarea {
+      width: 100%; background: var(--surface2); color: var(--text);
+      border: 1px solid var(--border); border-radius: 10px; padding: 9px 11px;
+      font-size: 14px; font-family: inherit; outline: none;
+    }
+    .toast {
+      position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%);
+      background: #1f2937; color: #fff; border: 1px solid rgba(255,255,255,0.12);
+      padding: 9px 16px; border-radius: 999px; font-size: 13px; font-weight: 600;
+      z-index: 200; display: none; box-shadow: 0 8px 24px rgba(0,0,0,0.45);
+    }
+    .toast.show { display: block; }
+
+    @media (max-width: 720px) {
+      .kpi-grid { grid-template-columns: 1fr 1fr 1fr; gap: 7px; }
+      .kpi b { font-size: 21px; }
+      .g-grid-4 { grid-template-columns: 1fr 1fr; }
+      .g-grid-3 { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div id="toast" class="toast"></div>
+
+  <div class="wrap">
+    <header>
+      <div class="brand">
+        <h1>💍 Wedding Guest List</h1>
+        <small>Collapsible invitations · Automatic guest counts · Auto-saves changes</small>
+      </div>
+      <div class="hdr-btns">
+        <button class="btn primary" onclick="openInvModal()">＋ Add Invitation</button>
+        <button class="btn" onclick="window.location.href='./api/export.csv'">⬇ Export CSV</button>
+      </div>
+    </header>
+
+    <div class="kpi-grid">
+      <div class="kpi">
+        <span>Total Guests</span>
+        <b id="kpiGuests">0</b>
+        <small id="kpiGuestsSub">Auto-counted</small>
+      </div>
+      <div class="kpi">
+        <span>Invitations</span>
+        <b id="kpiInvs">0</b>
+        <small id="kpiInvsSub">Households</small>
+      </div>
+      <div id="kpiFuCard" class="kpi clickable" onclick="toggleFollowupFilter()" title="Tap to filter invitations needing follow-up">
+        <span>Follow-Up</span>
+        <b id="kpiFu" style="color:var(--amber)">0</b>
+        <small id="kpiFuSub">Tap to filter</small>
+      </div>
+    </div>
+
+    <div class="toolbar">
+      <input id="qSearch" class="search-in" type="search" placeholder="Search invitation, family, guest name, phone, email, notes…" oninput="debouncedLoad()" />
+      <button class="btn sm" onclick="expandAll(true)">Expand All</button>
+      <button class="btn sm" onclick="expandAll(false)">Collapse All</button>
+    </div>
+
+    <div id="famChips" class="fam-chips"></div>
+
+    <div id="invList"></div>
+  </div>
+
+  <!-- ADD / EDIT INVITATION MODAL -->
+  <div id="invModal" class="modal-bg" onclick="if(event.target===this) closeInvModal()">
+    <div class="modal">
+      <h2 id="invModalTitle">Add Name on Invitation</h2>
+      <form onsubmit="saveInvitation(event)">
+        <input id="mInvId" type="hidden" />
+        <div class="m-field">
+          <label>Name on Invitation</label>
+          <input id="mInvName" type="text" placeholder="e.g., Sayed El Dib" required />
+        </div>
+        <div class="m-field">
+          <label>Family / Group</label>
+          <input id="mInvFamily" type="text" list="famSuggestions" placeholder="El Dib, Abed El Ahad, Sahlani, Other…" required />
+          <datalist id="famSuggestions"></datalist>
+        </div>
+        <div id="mGuestCountWrap" class="m-field">
+          <label>Initial Guest Placeholders</label>
+          <input id="mInvCount" type="number" min="1" max="100" value="1" />
+        </div>
+        <div class="m-field">
+          <label>Invitation Notes</label>
+          <textarea id="mInvNotes" rows="2" placeholder="Optional note (e.g., Without kids)"></textarea>
+        </div>
+        <div class="m-field" style="display:flex;align-items:center;gap:8px">
+          <input id="mInvConfirm" type="checkbox" style="width:17px;height:17px;accent-color:var(--amber)" />
+          <label for="mInvConfirm" style="margin:0;cursor:pointer">Flag for Follow-Up / To Confirm</label>
+        </div>
+        <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px">
+          <button type="button" class="btn" onclick="closeInvModal()">Cancel</button>
+          <button type="submit" class="btn primary">Save</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    let DATA = { invitations: [], summary: {} };
+    let SELECTED_FAM = "";
+    let FOLLOWUP_ONLY = false;
+    let OPEN_IDS = new Set();
+    let LOAD_TIMER = null;
+
+    function esc(s) {
+      return String(s ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+    }
+
+    function toast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.add("show");
+      clearTimeout(el._t);
+      el._t = setTimeout(() => el.classList.remove("show"), 2000);
+    }
+
+    function debouncedLoad() {
+      clearTimeout(LOAD_TIMER);
+      LOAD_TIMER = setTimeout(loadData, 180);
+    }
+
+    async function loadData() {
+      const p = new URLSearchParams();
+      if (SELECTED_FAM) p.set("family", SELECTED_FAM);
+      if (FOLLOWUP_ONLY) p.set("followup_only", "true");
+      const q = document.getElementById("qSearch").value.trim();
+      if (q) p.set("q", q);
+      const r = await fetch(`./api/invitations?${p.toString()}`);
+      DATA = await r.json();
+      renderSummary();
+      renderList();
+    }
+
+    function renderSummary() {
+      const s = DATA.summary || {};
+      const isFiltered = Boolean(SELECTED_FAM || FOLLOWUP_ONLY || document.getElementById("qSearch").value.trim());
+      document.getElementById("kpiGuests").textContent = isFiltered ? s.filtered_guests : s.total_guests;
+      document.getElementById("kpiGuestsSub").textContent = isFiltered ? `of ${s.total_guests} total` : "Auto-counted";
+      document.getElementById("kpiInvs").textContent = isFiltered ? s.filtered_invitations : s.total_invitations;
+      document.getElementById("kpiInvsSub").textContent = isFiltered ? `of ${s.total_invitations} total` : "Invitations";
+      document.getElementById("kpiFu").textContent = s.followup_count ?? 0;
+      document.getElementById("kpiFuCard").classList.toggle("active", FOLLOWUP_ONLY);
+
+      const fams = s.by_family || [];
+      document.getElementById("famSuggestions").innerHTML = fams.map(f => `<option value="${esc(f.family)}"></option>`).join("");
+      document.getElementById("famChips").innerHTML =
+        `<button class="chip ${!SELECTED_FAM ? "active" : ""}" onclick="setFamily('')">All (${s.total_guests || 0})</button>` +
+        fams.map(f => `
+          <button class="chip ${SELECTED_FAM === f.family ? "active" : ""}" onclick="setFamily('${esc(f.family).replace(/'/g,"\\'")}')">
+            ${esc(f.family)} (${f.guests})
+          </button>
+        `).join("");
+    }
+
+    function setFamily(fam) {
+      SELECTED_FAM = fam;
+      loadData();
+    }
+
+    function toggleFollowupFilter() {
+      FOLLOWUP_ONLY = !FOLLOWUP_ONLY;
+      loadData();
+    }
+
+    function expandAll(open) {
+      if (open) DATA.invitations.forEach(i => OPEN_IDS.add(i.id));
+      else OPEN_IDS.clear();
+      renderList();
+    }
+
+    function toggleAcc(id) {
+      if (OPEN_IDS.has(id)) OPEN_IDS.delete(id);
+      else OPEN_IDS.add(id);
+      const el = document.getElementById(`acc-${id}`);
+      if (el) el.classList.toggle("open", OPEN_IDS.has(id));
+    }
+
+    function renderList() {
+      const wrap = document.getElementById("invList");
+      if (!DATA.invitations.length) {
+        wrap.innerHTML = `<div class="kpi" style="text-align:center;color:var(--muted);padding:26px">No matching invitations found.</div>`;
+        return;
+      }
+      wrap.innerHTML = DATA.invitations.map(inv => {
+        const isOpen = OPEN_IDS.has(inv.id);
+        return `
+          <div id="acc-${inv.id}" class="acc ${isOpen ? "open" : ""}">
+            <div class="acc-head" onclick="toggleAcc(${inv.id})">
+              <div class="acc-left">
+                <span class="chev">▸</span>
+                <div class="inv-info">
+                  <div class="inv-name">
+                    <span>${esc(inv.invitation_name)}</span>
+                    <span class="pill">${esc(inv.family)}</span>
+                    ${inv.has_followup ? `<span class="pill fu">Follow-up</span>` : ""}
+                  </div>
+                  ${inv.notes ? `<div class="inv-sub">${esc(inv.notes)}</div>` : ""}
+                </div>
+              </div>
+              <div class="acc-right" onclick="event.stopPropagation()">
+                <span class="pill cnt">${inv.guest_count} ${inv.guest_count === 1 ? "guest" : "guests"}</span>
+                <button class="icon-btn" title="Edit invitation" onclick="openInvModal(${inv.id})">✏️</button>
+                <button class="icon-btn del" title="Remove invitation" onclick="deleteInvitation(${inv.id}, '${esc(inv.invitation_name).replace(/'/g,"\\'")}')">🗑</button>
+              </div>
+            </div>
+            <div class="acc-body">
+              ${inv.guests.map((g, idx) => `
+                <div class="guest-card ${g.needs_followup || g.follow_up ? "fu" : ""}" data-gid="${g.id}">
+                  <div class="guest-top">
+                    <span class="guest-idx">Guest #${idx + 1}</span>
+                    <div class="guest-actions">
+                      <label class="fu-toggle">
+                        <input type="checkbox" ${g.needs_followup ? "checked" : ""} onchange="patchGuest(${g.id}, 'needs_followup', this.checked)" />
+                        <span>Follow-up</span>
+                      </label>
+                      <button class="icon-btn del" title="Remove guest" onclick="deleteGuest(${g.id})">✕ Remove</button>
+                    </div>
+                  </div>
+                  <div class="g-grid-4">
+                    <div class="g-field">
+                      <label>First Name</label>
+                      <input type="text" value="${esc(g.first_name)}" onchange="patchGuest(${g.id}, 'first_name', this.value)" />
+                    </div>
+                    <div class="g-field">
+                      <label>Last Name</label>
+                      <input type="text" value="${esc(g.last_name)}" onchange="patchGuest(${g.id}, 'last_name', this.value)" />
+                    </div>
+                    <div class="g-field">
+                      <label>Phone Number</label>
+                      <input type="tel" value="${esc(g.phone)}" placeholder="(555) 123-4567" onchange="patchGuest(${g.id}, 'phone', this.value)" />
+                    </div>
+                    <div class="g-field">
+                      <label>Email</label>
+                      <input type="email" value="${esc(g.email)}" placeholder="name@email.com" onchange="patchGuest(${g.id}, 'email', this.value)" />
+                    </div>
+                  </div>
+                  <div class="g-grid-3">
+                    <div class="g-field">
+                      <label>Address</label>
+                      <input type="text" value="${esc(g.address)}" placeholder="Street, City, State, ZIP" onchange="patchGuest(${g.id}, 'address', this.value)" />
+                    </div>
+                    <div class="g-field">
+                      <label>Notes</label>
+                      <input type="text" value="${esc(g.notes)}" placeholder="Dietary, kids, table…" onchange="patchGuest(${g.id}, 'notes', this.value)" />
+                    </div>
+                    <div class="g-field">
+                      <label>Follow-Up</label>
+                      <input type="text" value="${esc(g.follow_up)}" placeholder="Confirm count, get address…" onchange="patchGuest(${g.id}, 'follow_up', this.value)" />
+                    </div>
+                  </div>
+                </div>
+              `).join("")}
+              <button class="btn green sm" onclick="addGuest(${inv.id})">＋ Add Individual Guest</button>
+            </div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    async function patchGuest(guestId, field, value) {
+      const payload = {};
+      payload[field] = value;
+      const r = await fetch(`./api/guests/${guestId}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      if (r.ok) {
+        toast("Saved");
+        if (field === "needs_followup" || field === "follow_up") loadData();
+      }
+    }
+
+    async function addGuest(invId) {
+      OPEN_IDS.add(invId);
+      const r = await fetch(`./api/invitations/${invId}/guests`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      if (r.ok) {
+        toast("Guest added");
+        loadData();
+      }
+    }
+
+    async function deleteGuest(guestId) {
+      if (!confirm("Remove this individual guest?")) return;
+      const r = await fetch(`./api/guests/${guestId}`, { method: "DELETE" });
+      if (r.ok) {
+        toast("Guest removed");
+        loadData();
+      }
+    }
+
+    function openInvModal(invId = null) {
+      const inv = invId ? DATA.invitations.find(i => i.id === invId) : null;
+      document.getElementById("invModalTitle").textContent = inv ? "Edit Invitation" : "Add Name on Invitation";
+      document.getElementById("mInvId").value = inv ? inv.id : "";
+      document.getElementById("mInvName").value = inv ? inv.invitation_name : "";
+      document.getElementById("mInvFamily").value = inv ? inv.family : (SELECTED_FAM || "El Dib");
+      document.getElementById("mInvNotes").value = inv ? inv.notes : "";
+      document.getElementById("mInvConfirm").checked = inv ? !!inv.to_confirm : false;
+      document.getElementById("mGuestCountWrap").style.display = inv ? "none" : "block";
+      document.getElementById("mInvCount").value = "1";
+      document.getElementById("invModal").classList.add("show");
+    }
+
+    function closeInvModal() {
+      document.getElementById("invModal").classList.remove("show");
+    }
+
+    async function saveInvitation(e) {
+      e.preventDefault();
+      const id = document.getElementById("mInvId").value;
+      const body = {
+        invitation_name: document.getElementById("mInvName").value,
+        family: document.getElementById("mInvFamily").value,
+        notes: document.getElementById("mInvNotes").value,
+        to_confirm: document.getElementById("mInvConfirm").checked,
+        initial_guests: Number(document.getElementById("mInvCount").value || 1),
+      };
+      const url = id ? `./api/invitations/${id}` : "./api/invitations";
+      const method = id ? "PUT" : "POST";
+      const r = await fetch(url, {
+        method,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      if (r.ok) {
+        const d = await r.json();
+        if (!id && d.id) OPEN_IDS.add(d.id);
+        closeInvModal();
+        toast(id ? "Invitation updated" : "Invitation added");
+        loadData();
+      }
+    }
+
+    async function deleteInvitation(invId, name) {
+      if (!confirm(`Delete "${name}" and all individual guests under it?`)) return;
+      const r = await fetch(`./api/invitations/${invId}`, { method: "DELETE" });
+      if (r.ok) {
+        OPEN_IDS.delete(invId);
+        toast("Invitation deleted");
+        loadData();
+      }
+    }
+
+    loadData();
+  </script>
+</body>
+</html>
