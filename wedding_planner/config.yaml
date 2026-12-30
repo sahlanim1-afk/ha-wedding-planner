@@ -1,0 +1,22 @@
+name: "Wedding Guest List"
+version: "1.0.0"
+slug: "wedding_planner"
+description: "Manage wedding invitations with collapsible guest accordions, automatic guest counts, contact details, follow-ups, and CSV export."
+url: "https://github.com/sahlanim1-afk/ha-wedding-planner"
+arch:
+  - amd64
+  - aarch64
+startup: application
+boot: auto
+init: false
+ingress: true
+ingress_port: 8131
+panel_icon: "mdi:ring"
+panel_title: "Wedding"
+homeassistant_api: false
+ports:
+  8131/tcp: 8131
+ports_description:
+  8131/tcp: "Standalone Web UI / PWA"
+options: {}
+schema: {}
