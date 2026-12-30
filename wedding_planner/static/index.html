@@ -1192,7 +1192,6 @@
               <div><strong>📊 Recent Website Visitors</strong><div class="small muted">Excludes Home Assistant Ingress &amp; bots. Matches unique /r/CODE RSVP links automatically!</div></div>
               <div class="row">
                 <button class="btn btn-sm" onclick="loadTraffic().then(renderPage)">↻ Refresh</button>
-                <button class="btn btn-sm btn-danger" onclick="clearTraffic()">Clear Log</button>
               </div>
             </div>
             ${(tr.visits || []).length === 0 ? `<div class="muted small">No external visits recorded yet.</div>` : tr.visits.map(v => `
@@ -1201,6 +1200,7 @@
                   <div class="row">
                     <span class="pill pill-gold">${esc(flag(v.country || "Local"))}</span>
                     <strong>${esc(v.os_name || v.device_type)} • ${esc(v.browser)}</strong>
+                    ${v.location ? `<span class="pill">📍 ${esc(v.location)}</span>` : ""}
                     ${v.invitation_name ? `<span class="pill pill-green">💌 ${esc(v.invitation_name)}</span>` : ""}
                     ${v.username ? `<span class="pill pill-blue">👤 ${esc(v.username)}</span>` : ""}
                   </div>
