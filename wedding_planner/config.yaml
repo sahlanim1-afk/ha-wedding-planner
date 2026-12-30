@@ -1,7 +1,7 @@
 name: "Wedding Guest List"
-version: "2.0.0"
+version: "3.0.0"
 slug: "wedding_planner"
-description: "Manage wedding invitations with nested guest accordions, automatic guest counts, dietary/child/table tracking, standalone login, remote tunnel, and audit history."
+description: "Unified mobile-first wedding platform with group-based RBAC, dual-event guest lists & RSVPs, QR/WhatsApp/SMS invites, photo/video sharing, and audit history."
 url: "https://github.com/sahlanim1-afk/ha-wedding-planner"
 arch:
   - amd64
@@ -22,8 +22,8 @@ options:
   enable_remote_tunnel: true
   cloudflare_tunnel_token: ""
   users:
-    - username: "Dib"
-      password: "Wedding2026!"
+    - username: "Helper"
+      password: "ChangeMe123!"
       role: "editor"
 schema:
   enable_remote_tunnel: bool
