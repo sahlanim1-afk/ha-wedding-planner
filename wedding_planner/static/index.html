@@ -315,6 +315,7 @@
       adminTab: "groups",
       rbac: null,
       auditLogs: [],
+      traffic: null,
     };
 
     function api(path, opts = {}) {
@@ -1176,6 +1177,40 @@
             <button class="btn btn-primary" style="margin-top:12px" onclick="saveSettings()">Save Settings</button>
           </div>
         `;
+      } else if (t === "traffic") {
+        const tr = state.traffic || { summary: {}, visits: [] };
+        const ts = tr.summary || {};
+        const flag = (c) => c === "US" ? "🇺🇸 US" : c === "LB" ? "🇱🇧 LB" : c === "CA" ? "🇨🇦 CA" : c === "FR" ? "🇫🇷 FR" : c === "GB" ? "🇬🇧 UK" : c === "AE" ? "🇦🇪 UAE" : c;
+        content = `
+          <div class="grid-3" style="margin-bottom:12px">
+            <div class="kpi"><div class="kpi-title">Total Visits</div><div class="kpi-num">${ts.total_visits || 0}</div><div class="kpi-sub">${ts.today_visits || 0} today</div></div>
+            <div class="kpi"><div class="kpi-title">Unique Visitors</div><div class="kpi-num">${ts.unique_visitors || 0}</div><div class="kpi-sub">📱 ${ts.mobile_visits || 0} Mobile • 💻 ${ts.desktop_visits || 0} Desktop</div></div>
+            <div class="kpi"><div class="kpi-title">Top Countries</div><div class="row" style="margin-top:6px">${(ts.by_country || []).slice(0, 5).map(c => `<span class="pill pill-gold">${esc(flag(c.country))}: ${c.count}</span>`).join("") || `<span class="small muted">No visits yet</span>`}</div></div>
+          </div>
+          <div class="card">
+            <div class="between" style="margin-bottom:10px">
+              <div><strong>📊 Recent Website Visitors</strong><div class="small muted">Excludes Home Assistant Ingress &amp; bots. Matches unique /r/CODE RSVP links automatically!</div></div>
+              <div class="row">
+                <button class="btn btn-sm" onclick="loadTraffic().then(renderPage)">↻ Refresh</button>
+                <button class="btn btn-sm btn-danger" onclick="clearTraffic()">Clear Log</button>
+              </div>
+            </div>
+            ${(tr.visits || []).length === 0 ? `<div class="muted small">No external visits recorded yet.</div>` : tr.visits.map(v => `
+              <div style="border-bottom:1px solid var(--border);padding:8px 0;font-size:12px">
+                <div class="between">
+                  <div class="row">
+                    <span class="pill pill-gold">${esc(flag(v.country || "Local"))}</span>
+                    <strong>${esc(v.os_name || v.device_type)} • ${esc(v.browser)}</strong>
+                    ${v.invitation_name ? `<span class="pill pill-green">💌 ${esc(v.invitation_name)}</span>` : ""}
+                    ${v.username ? `<span class="pill pill-blue">👤 ${esc(v.username)}</span>` : ""}
+                  </div>
+                  <span class="muted">${esc(new Date(v.timestamp).toLocaleString())}</span>
+                </div>
+                <div class="muted" style="margin-top:3px">Page: <code>${esc(v.path)}</code> • IP: ${esc(v.ip || "—")}${v.referrer ? ` • Ref: ${esc(v.referrer)}` : ""}</div>
+              </div>
+            `).join("")}
+          </div>
+        `;
       } else {
         content = `
           <div class="card">
@@ -1198,6 +1233,7 @@
           <button class="btn btn-sm ${t === "groups" ? "btn-primary" : ""}" onclick="state.adminTab='groups';renderPage()">🛡️ User Groups</button>
           <button class="btn btn-sm ${t === "users" ? "btn-primary" : ""}" onclick="state.adminTab='users';renderPage()">👥 Users</button>
           <button class="btn btn-sm ${t === "settings" ? "btn-primary" : ""}" onclick="state.adminTab='settings';renderPage()">⚙️ Site Settings</button>
+          <button class="btn btn-sm ${t === "traffic" ? "btn-primary" : ""}" onclick="state.adminTab='traffic';loadTraffic().then(renderPage)">📊 Traffic</button>
           <button class="btn btn-sm ${t === "audit" ? "btn-primary" : ""}" onclick="state.adminTab='audit';loadAudit().then(renderPage)">📜 Audit Log</button>
         </div>
         ${content}
@@ -1680,6 +1716,13 @@
     }
     async function loadAudit() {
       try { state.auditLogs = (await api("api/audit?limit=150")).logs || []; } catch (e) {}
+    }
+    async function loadTraffic() {
+      try { state.traffic = await api("api/admin/traffic?limit=200"); } catch (e) {}
+    }
+    async function clearTraffic() {
+      if (!confirm("Clear all recorded site traffic logs?")) return;
+      try { await api("api/admin/traffic", { method: "DELETE" }); toast("Traffic log cleared"); await loadTraffic(); renderPage(); } catch (e) { toast(e.message); }
     }
 
     function openGroupModal(gid) {
