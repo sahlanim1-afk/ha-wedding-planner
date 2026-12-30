@@ -722,11 +722,21 @@
             ${inv.guests.map((g, i) => `
               <div class="card" style="background:var(--bg);margin-bottom:10px">
                 <div class="between" style="margin-bottom:8px">
-                  <strong>${esc((g.first_name + " " + g.last_name).trim() || ("Guest #" + (i+1)))}</strong>
+                  <strong class="small muted">Guest #${i + 1}</strong>
                   <div class="row">
                     <label class="small muted"><input type="checkbox" id="rsvp-diet-${g.id}" ${g.dietary_restrictions ? "checked" : ""}/> Dietary</label>
                     <label class="small muted"><input type="checkbox" id="rsvp-child-${g.id}" ${g.child_under_8 ? "checked" : ""}/> Child &lt;8</label>
                     ${inv.guests.length > 1 ? `<button class="btn btn-sm btn-danger" onclick="removeRsvpGuest(${g.id}, '${esc((g.first_name + " " + g.last_name).trim() || ("Guest #" + (i+1)))}')">Remove</button>` : ""}
+                  </div>
+                </div>
+                <div class="field-grid" style="margin-bottom:8px">
+                  <div>
+                    <label class="field-lbl">First Name</label>
+                    <input class="input" id="rsvp-fn-${g.id}" placeholder="First name" value="${esc(g.first_name || "")}" />
+                  </div>
+                  <div>
+                    <label class="field-lbl">Last Name</label>
+                    <input class="input" id="rsvp-ln-${g.id}" placeholder="Last name" value="${esc(g.last_name || "")}" />
                   </div>
                 </div>
                 <div class="field-grid">
@@ -1236,6 +1246,8 @@
       if (!inv) return;
       const guests = inv.guests.map(g => ({
         id: g.id,
+        first_name: (document.getElementById(`rsvp-fn-${g.id}`)?.value ?? g.first_name ?? "").trim(),
+        last_name: (document.getElementById(`rsvp-ln-${g.id}`)?.value ?? g.last_name ?? "").trim(),
         lebanon_rsvp: document.getElementById(`rsvp-leb-${g.id}`)?.value || g.lebanon_rsvp,
         cleveland_rsvp: document.getElementById(`rsvp-cle-${g.id}`)?.value || g.cleveland_rsvp,
         dietary_restrictions: !!document.getElementById(`rsvp-diet-${g.id}`)?.checked,
