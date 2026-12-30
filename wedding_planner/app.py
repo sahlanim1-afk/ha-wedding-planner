@@ -4,25 +4,48 @@ import hmac
 import io
 import json
 import os
+import re
 import secrets
 import sqlite3
+import string
 from datetime import datetime
 from pathlib import Path
 from typing import Optional
 
-from fastapi import Cookie, Depends, FastAPI, HTTPException, Request, Response
+import segno
+from fastapi import Cookie, Depends, FastAPI, File, Form, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 DATA_DIR = Path(os.environ.get("DATA_DIR", "/data"))
 DB_PATH = DATA_DIR / "wedding.db"
+MEDIA_DIR = DATA_DIR / "media"
 OPTIONS_PATH = DATA_DIR / "options.json"
 SECRET_PATH = DATA_DIR / ".session_secret"
 STATIC_DIR = Path(__file__).parent / "static"
 
 DATA_DIR.mkdir(parents=True, exist_ok=True)
+MEDIA_DIR.mkdir(parents=True, exist_ok=True)
 
-DEFAULT_FAMILIES = ["El Dib", "Abed El Ahad", "Sahlani", "Friends", "Colleagues"]
+DEFAULT_FAMILIES = ["Family A", "Family B", "Friends", "Colleagues"]
+VALID_RSVP = {"pending", "attending", "declined", "maybe"}
+MAX_UPLOAD_BYTES = 60 * 1024 * 1024  # 60 MB per photo/video
+
+DEFAULT_SETTINGS = {
+    "couple_names": "Micho & Gigi",
+    "primary_url": "https://www.michoandgigi.com",
+    "lebanon_title": "Lebanon Wedding",
+    "lebanon_date": "2027-08-07",
+    "lebanon_location": "Lebanon",
+    "lebanon_details": "Ceremony & evening celebration in Lebanon. Venue, hotel blocks, and travel tips will be posted here soon.",
+    "cleveland_title": "Cleveland Reception",
+    "cleveland_date": "Date TBD (Post-Lebanon)",
+    "cleveland_location": "Cleveland, Ohio",
+    "cleveland_details": "Stateside celebration & reception in Cleveland, Ohio for family and friends.",
+    "whatsapp_number": "",
+    "sms_number": "",
+    "auto_approve_photos": "1",
+}
 
 if SECRET_PATH.exists():
     SESSION_SECRET = SECRET_PATH.read_text(encoding="utf-8").strip()
@@ -30,7 +53,7 @@ else:
     SESSION_SECRET = secrets.token_hex(32)
     SECRET_PATH.write_text(SESSION_SECRET, encoding="utf-8")
 
-app = FastAPI(title="Wedding Guest List")
+app = FastAPI(title="Wedding Platform")
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
 
@@ -47,16 +70,37 @@ def ensure_column(conn: sqlite3.Connection, table: str, col: str, ddl: str) -> N
         conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {ddl}")
 
 
+def generate_rsvp_code(conn: sqlite3.Connection) -> str:
+    alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+    for _ in range(50):
+        code = "".join(secrets.choice(alphabet) for _ in range(6))
+        if not conn.execute("SELECT 1 FROM invitations WHERE rsvp_code = ?", (code,)).fetchone():
+            return code
+    return secrets.token_hex(4).upper()
+
+
+def hash_password(password: str) -> str:
+    salt = secrets.token_hex(16)
+    dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), 120000).hex()
+    return f"pbkdf2_sha256${salt}${dk}"
+
+
+def verify_password(password: str, stored: str) -> bool:
+    if not stored or not stored.startswith("pbkdf2_sha256$"):
+        return hmac.compare_digest(password, stored or "")
+    parts = stored.split("$")
+    if len(parts) != 3:
+        return False
+    _, salt, expected = parts
+    dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), 120000).hex()
+    return hmac.compare_digest(dk, expected)
+
+
 def init_db() -> None:
     conn = get_db()
     cur = conn.cursor()
-    cur.execute(
-        """
-        CREATE TABLE IF NOT EXISTS families (
-            name TEXT PRIMARY KEY
-        )
-        """
-    )
+
+    cur.execute("CREATE TABLE IF NOT EXISTS families (name TEXT PRIMARY KEY)")
     cur.execute(
         """
         CREATE TABLE IF NOT EXISTS invitations (
@@ -66,6 +110,9 @@ def init_db() -> None:
             address TEXT NOT NULL DEFAULT '',
             to_confirm INTEGER NOT NULL DEFAULT 0,
             notes TEXT NOT NULL DEFAULT '',
+            rsvp_code TEXT NOT NULL DEFAULT '',
+            lebanon_invited INTEGER NOT NULL DEFAULT 1,
+            cleveland_invited INTEGER NOT NULL DEFAULT 0,
             created_at TEXT NOT NULL
         )
         """
@@ -86,6 +133,12 @@ def init_db() -> None:
             dietary_restrictions INTEGER NOT NULL DEFAULT 0,
             child_under_8 INTEGER NOT NULL DEFAULT 0,
             table_number TEXT NOT NULL DEFAULT '',
+            lebanon_invited INTEGER NOT NULL DEFAULT 1,
+            lebanon_rsvp TEXT NOT NULL DEFAULT 'pending',
+            lebanon_table TEXT NOT NULL DEFAULT '',
+            cleveland_invited INTEGER NOT NULL DEFAULT 0,
+            cleveland_rsvp TEXT NOT NULL DEFAULT 'pending',
+            cleveland_table TEXT NOT NULL DEFAULT '',
             sort_order INTEGER NOT NULL DEFAULT 0,
             created_at TEXT NOT NULL,
             FOREIGN KEY (invitation_id) REFERENCES invitations(id) ON DELETE CASCADE
@@ -106,21 +159,126 @@ def init_db() -> None:
         )
         """
     )
+    cur.execute(
+        """
+        CREATE TABLE IF NOT EXISTS user_groups (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL UNIQUE,
+            description TEXT NOT NULL DEFAULT '',
+            is_admin INTEGER NOT NULL DEFAULT 0,
+            can_view_guests INTEGER NOT NULL DEFAULT 0,
+            can_edit_guests INTEGER NOT NULL DEFAULT 0,
+            can_delete_guests INTEGER NOT NULL DEFAULT 0,
+            can_send_invites INTEGER NOT NULL DEFAULT 0,
+            can_moderate_photos INTEGER NOT NULL DEFAULT 0,
+            can_view_audit INTEGER NOT NULL DEFAULT 0,
+            can_manage_users INTEGER NOT NULL DEFAULT 0,
+            allowed_families TEXT NOT NULL DEFAULT '["*"]',
+            allowed_events TEXT NOT NULL DEFAULT 'both',
+            created_at TEXT NOT NULL
+        )
+        """
+    )
+    cur.execute(
+        """
+        CREATE TABLE IF NOT EXISTS app_users (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            username TEXT NOT NULL UNIQUE,
+            display_name TEXT NOT NULL DEFAULT '',
+            password_hash TEXT NOT NULL,
+            group_id INTEGER NOT NULL,
+            active INTEGER NOT NULL DEFAULT 1,
+            created_at TEXT NOT NULL,
+            FOREIGN KEY (group_id) REFERENCES user_groups(id)
+        )
+        """
+    )
+    cur.execute(
+        """
+        CREATE TABLE IF NOT EXISTS media_uploads (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            filename TEXT NOT NULL,
+            original_name TEXT NOT NULL DEFAULT '',
+            media_type TEXT NOT NULL DEFAULT 'photo',
+            mime_type TEXT NOT NULL DEFAULT 'image/jpeg',
+            size_bytes INTEGER NOT NULL DEFAULT 0,
+            event TEXT NOT NULL DEFAULT 'lebanon',
+            uploader_name TEXT NOT NULL DEFAULT 'Guest',
+            caption TEXT NOT NULL DEFAULT '',
+            approved INTEGER NOT NULL DEFAULT 1,
+            created_at TEXT NOT NULL
+        )
+        """
+    )
+    cur.execute(
+        """
+        CREATE TABLE IF NOT EXISTS site_settings (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL
+        )
+        """
+    )
 
-    # Safe migrations from v1.0.0
+    # Non-destructive migrations from v1/v2 -> v3
     ensure_column(conn, "invitations", "address", "TEXT NOT NULL DEFAULT ''")
+    ensure_column(conn, "invitations", "rsvp_code", "TEXT NOT NULL DEFAULT ''")
+    ensure_column(conn, "invitations", "lebanon_invited", "INTEGER NOT NULL DEFAULT 1")
+    ensure_column(conn, "invitations", "cleveland_invited", "INTEGER NOT NULL DEFAULT 0")
+
     ensure_column(conn, "guests", "dietary_restrictions", "INTEGER NOT NULL DEFAULT 0")
     ensure_column(conn, "guests", "child_under_8", "INTEGER NOT NULL DEFAULT 0")
     ensure_column(conn, "guests", "table_number", "TEXT NOT NULL DEFAULT ''")
+    ensure_column(conn, "guests", "lebanon_invited", "INTEGER NOT NULL DEFAULT 1")
+    ensure_column(conn, "guests", "lebanon_rsvp", "TEXT NOT NULL DEFAULT 'pending'")
+    ensure_column(conn, "guests", "lebanon_table", "TEXT NOT NULL DEFAULT ''")
+    ensure_column(conn, "guests", "cleveland_invited", "INTEGER NOT NULL DEFAULT 0")
+    ensure_column(conn, "guests", "cleveland_rsvp", "TEXT NOT NULL DEFAULT 'pending'")
+    ensure_column(conn, "guests", "cleveland_table", "TEXT NOT NULL DEFAULT ''")
+
+    # Backfill lebanon_table from legacy table_number where blank
+    cur.execute("UPDATE guests SET lebanon_table = table_number WHERE lebanon_table = '' AND table_number != ''")
 
     # Migrate 'Other' -> 'Friends'
     cur.execute("UPDATE invitations SET family = 'Friends' WHERE family = 'Other' OR family = ''")
     cur.execute("DELETE FROM families WHERE name = 'Other'")
 
-    for fam in DEFAULT_FAMILIES:
-        cur.execute("INSERT OR IGNORE INTO families (name) VALUES (?)", (fam,))
+    # Ensure every existing invitation has a unique RSVP code
+    missing_codes = cur.execute("SELECT id FROM invitations WHERE rsvp_code = '' OR rsvp_code IS NULL").fetchall()
+    for r in missing_codes:
+        cur.execute("UPDATE invitations SET rsvp_code = ? WHERE id = ?", (generate_rsvp_code(conn), r["id"]))
+
+    # Seed families only if empty
+    existing_fams = [r["name"] for r in cur.execute("SELECT name FROM families").fetchall()]
+    if not existing_fams:
+        for fam in DEFAULT_FAMILIES:
+            cur.execute("INSERT OR IGNORE INTO families (name) VALUES (?)", (fam,))
     for r in cur.execute("SELECT DISTINCT family FROM invitations WHERE family != ''").fetchall():
         cur.execute("INSERT OR IGNORE INTO families (name) VALUES (?)", (r["family"],))
+
+    # Seed default site settings
+    for k, v in DEFAULT_SETTINGS.items():
+        cur.execute("INSERT OR IGNORE INTO site_settings (key, value) VALUES (?, ?)", (k, v))
+
+    # Seed default RBAC groups
+    now_iso = datetime.utcnow().isoformat()
+    default_groups = [
+        ("Admins", "Full control over all guests, events, groups, users, photos, and audit log.", 1, 1, 1, 1, 1, 1, 1, 1, '["*"]', "both"),
+        ("Family Helpers (All)", "Can view and edit all family guest lists & RSVPs, plus all Guest features.", 0, 1, 1, 0, 1, 0, 0, 0, '["*"]', "both"),
+        ("Gigi's Family Helpers", "Parents & siblings managing Gigi's side guest list & RSVPs, plus Guest features.", 0, 1, 1, 0, 1, 0, 0, 0, '["El Dib","Abed El Ahad"]', "both"),
+        ("Micho's Family Helpers", "Parents & siblings managing Micho's side guest list & RSVPs, plus Guest features.", 0, 1, 1, 0, 1, 0, 0, 0, '["Sahlani"]', "both"),
+        ("Guest Viewer", "Read-only access to guest list & RSVPs plus all Guest features.", 0, 1, 0, 0, 0, 0, 0, 0, '["*"]', "both"),
+    ]
+    for g in default_groups:
+        cur.execute(
+            """
+            INSERT OR IGNORE INTO user_groups (
+                name, description, is_admin, can_view_guests, can_edit_guests, can_delete_guests,
+                can_send_invites, can_moderate_photos, can_view_audit, can_manage_users,
+                allowed_families, allowed_events, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (*g, now_iso),
+        )
 
     conn.commit()
     conn.close()
@@ -129,7 +287,7 @@ def init_db() -> None:
 init_db()
 
 
-def load_users() -> list[dict]:
+def load_options_users() -> list[dict]:
     if OPTIONS_PATH.exists():
         try:
             opts = json.loads(OPTIONS_PATH.read_text(encoding="utf-8"))
@@ -141,19 +299,91 @@ def load_users() -> list[dict]:
     return []
 
 
-def sign_session(username: str, role: str) -> str:
-    payload = f"{username}|{role}"
+def get_settings(conn: sqlite3.Connection) -> dict:
+    out = dict(DEFAULT_SETTINGS)
+    for r in conn.execute("SELECT key, value FROM site_settings").fetchall():
+        out[r["key"]] = r["value"]
+    return out
+
+
+def group_row_to_perms(row: sqlite3.Row) -> dict:
+    try:
+        fams = json.loads(row["allowed_families"] or '["*"]')
+        if not isinstance(fams, list) or not fams:
+            fams = ["*"]
+    except Exception:
+        fams = ["*"]
+    is_adm = bool(row["is_admin"])
+    return {
+        "group_id": row["id"],
+        "group_name": row["name"],
+        "is_admin": is_adm,
+        "can_view_guests": is_adm or bool(row["can_view_guests"]),
+        "can_edit_guests": is_adm or bool(row["can_edit_guests"]),
+        "can_delete_guests": is_adm or bool(row["can_delete_guests"]),
+        "can_send_invites": is_adm or bool(row["can_send_invites"]),
+        "can_moderate_photos": is_adm or bool(row["can_moderate_photos"]),
+        "can_view_audit": is_adm or bool(row["can_view_audit"]),
+        "can_manage_users": is_adm or bool(row["can_manage_users"]),
+        "allowed_families": ["*"] if is_adm else fams,
+        "allowed_events": "both" if is_adm else (row["allowed_events"] or "both"),
+    }
+
+
+def guest_anonymous_user() -> dict:
+    return {
+        "authenticated": False,
+        "username": "Guest",
+        "display_name": "Guest",
+        "role": "guest",
+        "via": "public",
+        "permissions": {
+            "group_id": None,
+            "group_name": "Guests",
+            "is_admin": False,
+            "can_view_guests": False,
+            "can_edit_guests": False,
+            "can_delete_guests": False,
+            "can_send_invites": False,
+            "can_moderate_photos": False,
+            "can_view_audit": False,
+            "can_manage_users": False,
+            "allowed_families": [],
+            "allowed_events": "both",
+        },
+    }
+
+
+def admin_permissions_obj(group_name: str = "Admins") -> dict:
+    return {
+        "group_id": 1,
+        "group_name": group_name,
+        "is_admin": True,
+        "can_view_guests": True,
+        "can_edit_guests": True,
+        "can_delete_guests": True,
+        "can_send_invites": True,
+        "can_moderate_photos": True,
+        "can_view_audit": True,
+        "can_manage_users": True,
+        "allowed_families": ["*"],
+        "allowed_events": "both",
+    }
+
+
+def sign_session(username: str, source: str) -> str:
+    payload = f"{username}|{source}"
     sig = hmac.new(SESSION_SECRET.encode(), payload.encode(), hashlib.sha256).hexdigest()
     return f"{payload}|{sig}"
 
 
-def verify_session(token: Optional[str]) -> Optional[dict]:
+def parse_session(token: Optional[str]) -> Optional[tuple[str, str]]:
     if not token or token.count("|") != 2:
         return None
-    username, role, sig = token.split("|", 2)
-    expected = hmac.new(SESSION_SECRET.encode(), f"{username}|{role}".encode(), hashlib.sha256).hexdigest()
+    username, source, sig = token.split("|", 2)
+    expected = hmac.new(SESSION_SECRET.encode(), f"{username}|{source}".encode(), hashlib.sha256).hexdigest()
     if hmac.compare_digest(sig, expected):
-        return {"username": username, "role": role, "via": "login"}
+        return username, source
     return None
 
 
@@ -164,8 +394,7 @@ def is_ingress_request(request: Request) -> bool:
     return client_host == "172.30.32.2"
 
 
-def get_current_user(request: Request, wed_session: Optional[str] = Cookie(default=None)) -> dict:
-    # Home Assistant Ingress requests are already authenticated by HA
+def resolve_user(request: Request, wed_session: Optional[str] = Cookie(default=None)) -> dict:
     if is_ingress_request(request):
         ha_user = (
             request.headers.get("X-Remote-User-Display-Name")
@@ -173,17 +402,94 @@ def get_current_user(request: Request, wed_session: Optional[str] = Cookie(defau
             or request.headers.get("X-Ingress-User")
             or "Micho (HA)"
         ).strip()
-        return {"username": ha_user, "role": "admin", "via": "ingress"}
+        return {
+            "authenticated": True,
+            "username": ha_user,
+            "display_name": ha_user,
+            "role": "admin",
+            "via": "ingress",
+            "permissions": admin_permissions_obj("Admins (HA)"),
+        }
 
-    # Standalone / remote requests require login cookie when users are configured
-    sess = verify_session(wed_session)
-    if sess:
-        return sess
+    parsed = parse_session(wed_session)
+    if not parsed:
+        return guest_anonymous_user()
 
-    if not load_users():
-        return {"username": "Local", "role": "admin", "via": "local"}
+    uname, source = parsed
+    conn = get_db()
+    try:
+        if source == "db":
+            row = conn.execute(
+                """
+                SELECT u.username, u.display_name, u.active, g.*
+                FROM app_users u
+                JOIN user_groups g ON g.id = u.group_id
+                WHERE lower(u.username) = lower(?)
+                """,
+                (uname,),
+            ).fetchone()
+            if row and row["active"]:
+                perms = group_row_to_perms(row)
+                return {
+                    "authenticated": True,
+                    "username": row["username"],
+                    "display_name": row["display_name"] or row["username"],
+                    "role": "admin" if perms["is_admin"] else "helper",
+                    "via": "login",
+                    "permissions": perms,
+                }
+        elif source == "options":
+            for u in load_options_users():
+                if str(u.get("username", "")).strip().lower() == uname.lower():
+                    role = str(u.get("role") or "editor").lower()
+                    real_name = str(u.get("username", "")).strip()
+                    if role == "admin":
+                        return {
+                            "authenticated": True,
+                            "username": real_name,
+                            "display_name": real_name,
+                            "role": "admin",
+                            "via": "login",
+                            "permissions": admin_permissions_obj("Admins"),
+                        }
+                    grp = conn.execute("SELECT * FROM user_groups WHERE name = 'Family Helpers (All)'").fetchone()
+                    perms = group_row_to_perms(grp) if grp else {
+                        "group_id": None, "group_name": "Family Helpers (All)", "is_admin": False,
+                        "can_view_guests": True, "can_edit_guests": True, "can_delete_guests": False,
+                        "can_send_invites": True, "can_moderate_photos": False, "can_view_audit": False,
+                        "can_manage_users": False, "allowed_families": ["*"], "allowed_events": "both",
+                    }
+                    return {
+                        "authenticated": True,
+                        "username": real_name,
+                        "display_name": real_name,
+                        "role": "helper",
+                        "via": "login",
+                        "permissions": perms,
+                    }
+    finally:
+        conn.close()
 
-    raise HTTPException(status_code=401, detail="Authentication required")
+    return guest_anonymous_user()
+
+
+def require_perm(perm_key: str):
+    def _dep(user: dict = Depends(resolve_user)) -> dict:
+        if not user.get("authenticated"):
+            raise HTTPException(status_code=401, detail="Sign in required")
+        perms = user.get("permissions") or {}
+        if not perms.get("is_admin") and not perms.get(perm_key):
+            raise HTTPException(status_code=403, detail="Insufficient permissions for your user group")
+        return user
+    return _dep
+
+
+def family_allowed(user: dict, family: str) -> bool:
+    perms = user.get("permissions") or {}
+    if perms.get("is_admin"):
+        return True
+    allowed = perms.get("allowed_families") or []
+    return "*" in allowed or family in allowed
 
 
 def log_change(
@@ -200,33 +506,32 @@ def log_change(
         INSERT INTO audit_log (timestamp, username, action, entity_type, entity_id, summary, details)
         VALUES (?, ?, ?, ?, ?, ?, ?)
         """,
-        (datetime.now().isoformat(timespec="seconds"), username, action, entity_type, str(entity_id), summary, details),
+        (datetime.utcnow().isoformat() + "Z", username, action, entity_type, str(entity_id), summary, details),
     )
 
 
-def split_first_last(full_name: str, family: str = "") -> tuple[str, str]:
-    clean = " ".join(full_name.strip().split())
-    if not clean:
-        return "", ""
-    if family and family not in ("Other", "Friends", "Colleagues") and clean.lower().endswith(" " + family.lower()):
-        first = clean[: -(len(family) + 1)].strip()
-        return first, family
-    parts = clean.split(" ", 1)
-    if len(parts) == 1:
-        return parts[0], ""
-    return parts[0], parts[1]
+def build_placeholder_name(inv_name: str, family: str, idx: int) -> tuple[str, str]:
+    clean = inv_name.strip()
+    if idx == 1:
+        parts = clean.split()
+        if len(parts) >= 2:
+            return parts[0], " ".join(parts[1:])
+        return clean, (family if family not in ("Friends", "Colleagues", "") and family.lower() != clean.lower() else "")
+    return f"{clean} {idx}", ""
 
 
-def build_placeholder_name(invitation_name: str, family: str, index: int) -> tuple[str, str]:
-    first, last = split_first_last(invitation_name, family)
-    if index == 1:
-        return first, last
-    if last:
-        return first, f"{last} {index}"
-    return f"{first} {index}", ""
+def normalize_phone(p: str) -> str:
+    return re.sub(r"\D+", "", p or "")
 
+
+# ---------- Page & Static Routes ----------
 
 @app.get("/", response_class=HTMLResponse)
+@app.get("/r/{code}", response_class=HTMLResponse)
+@app.get("/rsvp", response_class=HTMLResponse)
+@app.get("/photos", response_class=HTMLResponse)
+@app.get("/guests", response_class=HTMLResponse)
+@app.get("/admin", response_class=HTMLResponse)
 async def root():
     return HTMLResponse((STATIC_DIR / "index.html").read_text(encoding="utf-8"))
 
@@ -236,32 +541,70 @@ async def manifest():
     return FileResponse(STATIC_DIR / "manifest.json", media_type="application/manifest+json")
 
 
+# ---------- Auth Routes ----------
+
 @app.get("/api/auth/me")
-async def auth_me(request: Request, wed_session: Optional[str] = Cookie(default=None)):
-    try:
-        user = get_current_user(request, wed_session)
-        return {"authenticated": True, "user": user}
-    except HTTPException:
-        return {"authenticated": False, "user": None}
+async def auth_me(user: dict = Depends(resolve_user)):
+    return {"authenticated": user["authenticated"], "user": user}
 
 
 @app.post("/api/auth/login")
 async def auth_login(payload: dict, response: Response):
     uname = str(payload.get("username", "")).strip()
     pw = str(payload.get("password", ""))
-    for u in load_users():
+    if not uname or not pw:
+        raise HTTPException(status_code=401, detail="Username and password required")
+
+    conn = get_db()
+    try:
+        row = conn.execute(
+            """
+            SELECT u.username, u.display_name, u.password_hash, u.active, g.*
+            FROM app_users u
+            JOIN user_groups g ON g.id = u.group_id
+            WHERE lower(u.username) = lower(?)
+            """,
+            (uname,),
+        ).fetchone()
+        if row:
+            if not row["active"]:
+                raise HTTPException(status_code=403, detail="This account is disabled")
+            if verify_password(pw, row["password_hash"]):
+                token = sign_session(row["username"], "db")
+                response.set_cookie(key="wed_session", value=token, httponly=True, samesite="lax", max_age=60 * 60 * 24 * 30)
+                perms = group_row_to_perms(row)
+                return {
+                    "ok": True,
+                    "user": {
+                        "authenticated": True,
+                        "username": row["username"],
+                        "display_name": row["display_name"] or row["username"],
+                        "role": "admin" if perms["is_admin"] else "helper",
+                        "via": "login",
+                        "permissions": perms,
+                    },
+                }
+    finally:
+        conn.close()
+
+    # Fallback to HA add-on options.json users
+    for u in load_options_users():
         if str(u.get("username", "")).strip().lower() == uname.lower() and hmac.compare_digest(str(u.get("password", "")), pw):
-            role = str(u.get("role") or "editor")
             real_name = str(u.get("username", "")).strip()
-            token = sign_session(real_name, role)
-            response.set_cookie(
-                key="wed_session",
-                value=token,
-                httponly=True,
-                samesite="lax",
-                max_age=60 * 60 * 24 * 30,
-            )
-            return {"ok": True, "user": {"username": real_name, "role": role, "via": "login"}}
+            token = sign_session(real_name, "options")
+            response.set_cookie(key="wed_session", value=token, httponly=True, samesite="lax", max_age=60 * 60 * 24 * 30)
+            role = str(u.get("role") or "editor").lower()
+            return {
+                "ok": True,
+                "user": {
+                    "authenticated": True,
+                    "username": real_name,
+                    "display_name": real_name,
+                    "role": "admin" if role == "admin" else "helper",
+                    "via": "login",
+                },
+            }
+
     raise HTTPException(status_code=401, detail="Invalid username or password")
 
 
@@ -271,22 +614,261 @@ async def auth_logout(response: Response):
     return {"ok": True}
 
 
+# ---------- Public Guest Routes ----------
+
+@app.get("/api/public/site")
+async def public_site(user: dict = Depends(resolve_user)):
+    conn = get_db()
+    settings = get_settings(conn)
+    photo_count = conn.execute("SELECT COUNT(*) AS c FROM media_uploads WHERE approved = 1").fetchone()["c"]
+    conn.close()
+    return {"settings": settings, "photo_count": photo_count, "user": user}
+
+
+@app.get("/api/public/rsvp/lookup")
+async def public_rsvp_lookup(code: Optional[str] = None, q: Optional[str] = None):
+    conn = get_db()
+    inv = None
+    c_clean = (code or "").strip().upper()
+    q_clean = (q or "").strip()
+
+    if c_clean:
+        inv = conn.execute("SELECT * FROM invitations WHERE upper(rsvp_code) = ?", (c_clean,)).fetchone()
+    elif q_clean:
+        q_digits = normalize_phone(q_clean)
+        if len(q_digits) >= 7:
+            for g in conn.execute("SELECT invitation_id, phone FROM guests WHERE phone != ''").fetchall():
+                if normalize_phone(g["phone"]).endswith(q_digits[-7:]):
+                    inv = conn.execute("SELECT * FROM invitations WHERE id = ?", (g["invitation_id"],)).fetchone()
+                    break
+        if not inv:
+            inv = conn.execute(
+                "SELECT * FROM invitations WHERE lower(invitation_name) = lower(?)", (q_clean,)
+            ).fetchone()
+        if not inv and len(q_clean) >= 3:
+            matches = conn.execute(
+                "SELECT * FROM invitations WHERE lower(invitation_name) LIKE ? LIMIT 2",
+                (f"%{q_clean.lower()}%",),
+            ).fetchall()
+            if len(matches) == 1:
+                inv = matches[0]
+            elif len(matches) > 1:
+                conn.close()
+                raise HTTPException(
+                    status_code=400,
+                    detail="Multiple invitations matched that name. Please enter your full name, phone number, or RSVP code.",
+                )
+
+    if not inv:
+        conn.close()
+        raise HTTPException(status_code=404, detail="Invitation not found. Check your RSVP code, full name, or phone number.")
+
+    guests = [
+        {
+            "id": g["id"],
+            "first_name": g["first_name"],
+            "last_name": g["last_name"],
+            "lebanon_invited": bool(g["lebanon_invited"] and inv["lebanon_invited"]),
+            "lebanon_rsvp": g["lebanon_rsvp"] or "pending",
+            "cleveland_invited": bool(g["cleveland_invited"] and inv["cleveland_invited"]),
+            "cleveland_rsvp": g["cleveland_rsvp"] or "pending",
+            "dietary_restrictions": bool(g["dietary_restrictions"]),
+            "child_under_8": bool(g["child_under_8"]),
+            "notes": g["notes"] or "",
+        }
+        for g in conn.execute(
+            "SELECT * FROM guests WHERE invitation_id = ? ORDER BY sort_order ASC, id ASC", (inv["id"],)
+        ).fetchall()
+    ]
+    conn.close()
+    return {
+        "invitation": {
+            "id": inv["id"],
+            "invitation_name": inv["invitation_name"],
+            "rsvp_code": inv["rsvp_code"],
+            "lebanon_invited": bool(inv["lebanon_invited"]),
+            "cleveland_invited": bool(inv["cleveland_invited"]),
+            "guests": guests,
+        }
+    }
+
+
+@app.post("/api/public/rsvp/submit")
+async def public_rsvp_submit(payload: dict):
+    code = str(payload.get("rsvp_code", "")).strip().upper()
+    guest_updates = payload.get("guests") or []
+    if not code or not isinstance(guest_updates, list):
+        raise HTTPException(status_code=400, detail="Valid RSVP code and guest responses required")
+
+    conn = get_db()
+    inv = conn.execute("SELECT * FROM invitations WHERE upper(rsvp_code) = ?", (code,)).fetchone()
+    if not inv:
+        conn.close()
+        raise HTTPException(status_code=404, detail="Invalid RSVP code")
+
+    updated_summaries = []
+    for gu in guest_updates:
+        gid = int(gu.get("id") or 0)
+        row = conn.execute(
+            "SELECT * FROM guests WHERE id = ? AND invitation_id = ?", (gid, inv["id"])
+        ).fetchone()
+        if not row:
+            continue
+        leb_rsvp = str(gu.get("lebanon_rsvp") or row["lebanon_rsvp"] or "pending").lower()
+        cle_rsvp = str(gu.get("cleveland_rsvp") or row["cleveland_rsvp"] or "pending").lower()
+        if leb_rsvp not in VALID_RSVP:
+            leb_rsvp = "pending"
+        if cle_rsvp not in VALID_RSVP:
+            cle_rsvp = "pending"
+        diet = 1 if gu.get("dietary_restrictions", row["dietary_restrictions"]) else 0
+        child = 1 if gu.get("child_under_8", row["child_under_8"]) else 0
+        notes = str(gu.get("notes", row["notes"]) or "").strip()
+
+        conn.execute(
+            """
+            UPDATE guests
+            SET lebanon_rsvp=?, cleveland_rsvp=?, dietary_restrictions=?, child_under_8=?, notes=?
+            WHERE id=?
+            """,
+            (leb_rsvp, cle_rsvp, diet, child, notes, gid),
+        )
+        name = f"{row['first_name']} {row['last_name']}".strip()
+        updated_summaries.append(f"{name}: LB={leb_rsvp}, CLE={cle_rsvp}")
+
+    if updated_summaries:
+        log_change(
+            conn,
+            f"Guest RSVP ({inv['invitation_name']})",
+            "rsvp",
+            "invitation",
+            inv["id"],
+            f"Online RSVP submitted for '{inv['invitation_name']}'",
+            "; ".join(updated_summaries),
+        )
+    conn.commit()
+    conn.close()
+    return {"ok": True, "updated": len(updated_summaries)}
+
+
+# ---------- Public & Moderated Photo/Video Sharing ----------
+
+@app.get("/api/public/photos")
+async def list_photos(event: Optional[str] = None, user: dict = Depends(resolve_user)):
+    can_mod = bool((user.get("permissions") or {}).get("can_moderate_photos"))
+    conn = get_db()
+    if can_mod:
+        rows = conn.execute("SELECT * FROM media_uploads ORDER BY id DESC").fetchall()
+    else:
+        rows = conn.execute("SELECT * FROM media_uploads WHERE approved = 1 ORDER BY id DESC").fetchall()
+    conn.close()
+    items = []
+    for r in rows:
+        if event in ("lebanon", "cleveland") and r["event"] != event:
+            continue
+        d = dict(r)
+        d["url"] = f"api/media/{d['filename']}"
+        items.append(d)
+    return {"items": items, "can_moderate": can_mod}
+
+
+@app.post("/api/public/photos/upload")
+async def upload_photo(
+    file: UploadFile = File(...),
+    event: str = Form("lebanon"),
+    uploader_name: str = Form("Guest"),
+    caption: str = Form(""),
+):
+    ct = (file.content_type or "").lower()
+    if not (ct.startswith("image/") or ct.startswith("video/")):
+        raise HTTPException(status_code=400, detail="Only image and video files are supported")
+
+    data = await file.read()
+    if not data or len(data) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=400, detail="File must be under 60 MB")
+
+    ext = Path(file.filename or "upload.jpg").suffix.lower()
+    if not ext or len(ext) > 8:
+        ext = ".mp4" if ct.startswith("video/") else ".jpg"
+    fname = f"{datetime.utcnow().strftime('%Y%m%d_%H%M%S')}_{secrets.token_hex(6)}{ext}"
+    (MEDIA_DIR / fname).write_bytes(data)
+
+    ev = event if event in ("lebanon", "cleveland") else "lebanon"
+    mtype = "video" if ct.startswith("video/") else "photo"
+    up_name = (uploader_name or "Guest").strip()[:60] or "Guest"
+    cap = (caption or "").strip()[:200]
+
+    conn = get_db()
+    settings = get_settings(conn)
+    approved = 1 if settings.get("auto_approve_photos", "1") == "1" else 0
+    cur = conn.cursor()
+    cur.execute(
+        """
+        INSERT INTO media_uploads (filename, original_name, media_type, mime_type, size_bytes, event, uploader_name, caption, approved, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (fname, (file.filename or "")[:120], mtype, ct, len(data), ev, up_name, cap, approved, datetime.utcnow().isoformat() + "Z"),
+    )
+    mid = cur.lastrowid
+    log_change(conn, up_name, "upload", "media", mid, f"Uploaded {mtype} to {ev.title()} album")
+    conn.commit()
+    conn.close()
+    return {"ok": True, "id": mid, "approved": bool(approved)}
+
+
+@app.get("/api/media/{filename}")
+async def serve_media(filename: str):
+    safe = Path(filename).name
+    fpath = MEDIA_DIR / safe
+    if not fpath.exists():
+        raise HTTPException(status_code=404, detail="Media not found")
+    return FileResponse(fpath)
+
+
+@app.put("/api/admin/photos/{media_id}")
+async def moderate_photo(media_id: int, payload: dict, user: dict = Depends(require_perm("can_moderate_photos"))):
+    approved = 1 if payload.get("approved") else 0
+    conn = get_db()
+    conn.execute("UPDATE media_uploads SET approved = ? WHERE id = ?", (approved, media_id))
+    log_change(conn, user["display_name"], "moderate", "media", media_id, f"{'Approved' if approved else 'Hidden'} photo/video #{media_id}")
+    conn.commit()
+    conn.close()
+    return {"ok": True}
+
+
+@app.delete("/api/admin/photos/{media_id}")
+async def delete_photo(media_id: int, user: dict = Depends(require_perm("can_moderate_photos"))):
+    conn = get_db()
+    row = conn.execute("SELECT filename FROM media_uploads WHERE id = ?", (media_id,)).fetchone()
+    if row:
+        fp = MEDIA_DIR / Path(row["filename"]).name
+        if fp.exists():
+            fp.unlink()
+        conn.execute("DELETE FROM media_uploads WHERE id = ?", (media_id,))
+        log_change(conn, user["display_name"], "delete", "media", media_id, f"Deleted photo/video #{media_id}")
+    conn.commit()
+    conn.close()
+    return {"ok": True}
+
+
+# ---------- Guest List & Dual-Event Management (RBAC Protected) ----------
+
 @app.get("/api/families")
-async def list_families(user: dict = Depends(get_current_user)):
+async def list_families(user: dict = Depends(require_perm("can_view_guests"))):
     conn = get_db()
     rows = [r["name"] for r in conn.execute("SELECT name FROM families ORDER BY name ASC").fetchall()]
     conn.close()
+    rows = [f for f in rows if family_allowed(user, f)]
     return {"families": rows}
 
 
 @app.post("/api/families")
-async def add_family(payload: dict, user: dict = Depends(get_current_user)):
+async def add_family(payload: dict, user: dict = Depends(require_perm("can_edit_guests"))):
     name = str(payload.get("name", "")).strip()
     if not name or len(name) > 50:
         raise HTTPException(status_code=400, detail="Family/group name must be 1–50 characters")
     conn = get_db()
     conn.execute("INSERT OR IGNORE INTO families (name) VALUES (?)", (name,))
-    log_change(conn, user["username"], "create", "family", name, f"Added family/group '{name}'")
+    log_change(conn, user["display_name"], "create", "family", name, f"Added family/group '{name}'")
     conn.commit()
     conn.close()
     return {"ok": True, "name": name}
@@ -295,57 +877,128 @@ async def add_family(payload: dict, user: dict = Depends(get_current_user)):
 @app.get("/api/invitations")
 async def list_invitations(
     family: Optional[str] = None,
+    event: Optional[str] = "all",
+    rsvp: Optional[str] = "all",
     followup_only: Optional[bool] = False,
     q: Optional[str] = None,
-    user: dict = Depends(get_current_user),
+    user: dict = Depends(require_perm("can_view_guests")),
 ):
     conn = get_db()
     inv_rows = conn.execute("SELECT * FROM invitations ORDER BY id ASC").fetchall()
     guest_rows = conn.execute("SELECT * FROM guests ORDER BY invitation_id ASC, sort_order ASC, id ASC").fetchall()
     fam_rows = [r["name"] for r in conn.execute("SELECT name FROM families ORDER BY name ASC").fetchall()]
+    settings = get_settings(conn)
     conn.close()
 
     guests_by_inv: dict[int, list[dict]] = {}
-    total_children = 0
-    total_dietary = 0
     for g in guest_rows:
         gd = dict(g)
-        gd["has_followup"] = bool(gd["follow_up"].strip())
-        if gd.get("child_under_8"):
-            total_children += 1
-        if gd.get("dietary_restrictions"):
-            total_dietary += 1
+        gd["has_followup"] = bool((gd.get("follow_up") or "").strip())
         guests_by_inv.setdefault(gd["invitation_id"], []).append(gd)
 
-    total_invitations = len(inv_rows)
-    total_guests = len(guest_rows)
-    followup_inv_count = 0
-    family_totals: dict[str, dict] = {f: {"family": f, "invitations": 0, "guests": 0} for f in fam_rows}
+    allowed_ev = (user.get("permissions") or {}).get("allowed_events") or "both"
+    visible_invs = []
+    family_totals: dict[str, dict] = {f: {"family": f, "invitations": 0, "guests": 0} for f in fam_rows if family_allowed(user, f)}
 
-    full_list = []
+    stats = {
+        "total_invitations": 0,
+        "total_guests": 0,
+        "total_children": 0,
+        "total_dietary": 0,
+        "followup_count": 0,
+        "lebanon_invited": 0,
+        "lebanon_attending": 0,
+        "lebanon_declined": 0,
+        "lebanon_pending": 0,
+        "cleveland_invited": 0,
+        "cleveland_attending": 0,
+        "cleveland_declined": 0,
+        "cleveland_pending": 0,
+        "overlap_guests": 0,
+    }
+
     for r in inv_rows:
         inv = dict(r)
+        fam = inv["family"] or "Friends"
+        if not family_allowed(user, fam):
+            continue
+        if allowed_ev == "lebanon" and not inv["lebanon_invited"]:
+            continue
+        if allowed_ev == "cleveland" and not inv["cleveland_invited"]:
+            continue
+
         g_list = guests_by_inv.get(inv["id"], [])
         inv["guests"] = g_list
         inv["guest_count"] = len(g_list)
         has_fu = bool(inv["to_confirm"]) or any(g["has_followup"] for g in g_list)
         inv["has_followup"] = has_fu
-        if has_fu:
-            followup_inv_count += 1
 
-        fam = inv["family"] or "Friends"
+        stats["total_invitations"] += 1
+        stats["total_guests"] += len(g_list)
+        if has_fu:
+            stats["followup_count"] += 1
+
+        for g in g_list:
+            if g.get("child_under_8"):
+                stats["total_children"] += 1
+            if g.get("dietary_restrictions"):
+                stats["total_dietary"] += 1
+            leb_on = bool(inv["lebanon_invited"] and g.get("lebanon_invited", 1))
+            cle_on = bool(inv["cleveland_invited"] and g.get("cleveland_invited", 0))
+            if leb_on:
+                stats["lebanon_invited"] += 1
+                lr = g.get("lebanon_rsvp") or "pending"
+                if lr == "attending":
+                    stats["lebanon_attending"] += 1
+                elif lr == "declined":
+                    stats["lebanon_declined"] += 1
+                else:
+                    stats["lebanon_pending"] += 1
+            if cle_on:
+                stats["cleveland_invited"] += 1
+                cr = g.get("cleveland_rsvp") or "pending"
+                if cr == "attending":
+                    stats["cleveland_attending"] += 1
+                elif cr == "declined":
+                    stats["cleveland_declined"] += 1
+                else:
+                    stats["cleveland_pending"] += 1
+            if leb_on and cle_on:
+                stats["overlap_guests"] += 1
+
         ft = family_totals.setdefault(fam, {"family": fam, "invitations": 0, "guests": 0})
         ft["invitations"] += 1
         ft["guests"] += len(g_list)
-        full_list.append(inv)
+        visible_invs.append(inv)
 
     filtered = []
     ql = (q or "").strip().lower()
-    for inv in full_list:
+    ev_f = (event or "all").lower()
+    rsvp_f = (rsvp or "all").lower()
+
+    for inv in visible_invs:
         if family and inv["family"] != family:
+            continue
+        if ev_f == "lebanon" and not inv["lebanon_invited"]:
+            continue
+        if ev_f == "cleveland" and not inv["cleveland_invited"]:
+            continue
+        if ev_f == "both" and not (inv["lebanon_invited"] and inv["cleveland_invited"]):
             continue
         if followup_only and not inv["has_followup"]:
             continue
+        if rsvp_f in VALID_RSVP:
+            def _matches_rsvp(g):
+                if ev_f == "cleveland":
+                    return bool(inv["cleveland_invited"] and g.get("cleveland_invited")) and (g.get("cleveland_rsvp") or "pending") == rsvp_f
+                if ev_f == "lebanon":
+                    return bool(inv["lebanon_invited"] and g.get("lebanon_invited", 1)) and (g.get("lebanon_rsvp") or "pending") == rsvp_f
+                return (
+                    (bool(inv["lebanon_invited"] and g.get("lebanon_invited", 1)) and (g.get("lebanon_rsvp") or "pending") == rsvp_f)
+                    or (bool(inv["cleveland_invited"] and g.get("cleveland_invited")) and (g.get("cleveland_rsvp") or "pending") == rsvp_f)
+                )
+            if not any(_matches_rsvp(g) for g in inv["guests"]):
+                continue
         if ql:
             hay = " ".join(
                 [
@@ -353,8 +1006,9 @@ async def list_invitations(
                     inv["family"],
                     inv["address"],
                     inv["notes"],
+                    inv["rsvp_code"],
                     *[
-                        f"{g['first_name']} {g['last_name']} {g['phone']} {g['email']} {g['notes']} {g['follow_up']} {g['table_number']}"
+                        f"{g['first_name']} {g['last_name']} {g['phone']} {g['email']} {g['notes']} {g['follow_up']} {g['lebanon_table']} {g['cleveland_table']}"
                         for g in inv["guests"]
                     ],
                 ]
@@ -363,41 +1017,42 @@ async def list_invitations(
                 continue
         filtered.append(inv)
 
-    return {
-        "invitations": filtered,
-        "summary": {
-            "total_invitations": total_invitations,
-            "total_guests": total_guests,
-            "total_children": total_children,
-            "total_dietary": total_dietary,
-            "filtered_invitations": len(filtered),
-            "filtered_guests": sum(i["guest_count"] for i in filtered),
-            "followup_count": followup_inv_count,
-            "families": sorted(family_totals.keys()),
-            "by_family": sorted(family_totals.values(), key=lambda x: (-x["guests"], x["family"])),
-        },
-        "user": user,
-    }
+    stats["filtered_invitations"] = len(filtered)
+    stats["filtered_guests"] = sum(i["guest_count"] for i in filtered)
+    stats["families"] = sorted(family_totals.keys())
+    stats["by_family"] = sorted(family_totals.values(), key=lambda x: (-x["guests"], x["family"]))
+
+    return {"invitations": filtered, "summary": stats, "settings": settings, "user": user}
 
 
 @app.post("/api/invitations")
-async def create_invitation(payload: dict, user: dict = Depends(get_current_user)):
+async def create_invitation(payload: dict, user: dict = Depends(require_perm("can_edit_guests"))):
     inv_name = str(payload.get("invitation_name", "")).strip()
     if not inv_name:
         raise HTTPException(status_code=400, detail="Name on Invitation is required")
     family = str(payload.get("family") or "Friends").strip()
+    if not family_allowed(user, family):
+        raise HTTPException(status_code=403, detail=f"Your group cannot add invitations to '{family}'")
     address = str(payload.get("address") or "").strip()
     to_confirm = 1 if payload.get("to_confirm") else 0
     notes = str(payload.get("notes") or "").strip()
+    leb_inv = 1 if payload.get("lebanon_invited", True) else 0
+    cle_inv = 1 if payload.get("cleveland_invited", False) else 0
     initial_guests = max(1, min(100, int(payload.get("initial_guests") or 1)))
     now_iso = datetime.utcnow().isoformat()
 
     conn = get_db()
     cur = conn.cursor()
+    code = generate_rsvp_code(conn)
     cur.execute("INSERT OR IGNORE INTO families (name) VALUES (?)", (family,))
     cur.execute(
-        "INSERT INTO invitations (invitation_name, family, address, to_confirm, notes, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-        (inv_name, family, address, to_confirm, notes, now_iso),
+        """
+        INSERT INTO invitations (
+            invitation_name, family, address, to_confirm, notes, rsvp_code,
+            lebanon_invited, cleveland_invited, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (inv_name, family, address, to_confirm, notes, code, leb_inv, cle_inv, now_iso),
     )
     inv_id = cur.lastrowid
 
@@ -408,51 +1063,73 @@ async def create_invitation(payload: dict, user: dict = Depends(get_current_user
             """
             INSERT INTO guests (
                 invitation_id, first_name, last_name, phone, address, email, notes,
-                follow_up, needs_followup, dietary_restrictions, child_under_8, table_number, sort_order, created_at
-            ) VALUES (?, ?, ?, '', '', '', ?, ?, ?, 0, 0, '', ?, ?)
+                follow_up, needs_followup, dietary_restrictions, child_under_8, table_number,
+                lebanon_invited, lebanon_rsvp, lebanon_table,
+                cleveland_invited, cleveland_rsvp, cleveland_table,
+                sort_order, created_at
+            ) VALUES (?, ?, ?, '', '', '', ?, ?, ?, 0, 0, '', ?, 'pending', '', ?, 'pending', '', ?, ?)
             """,
-            (inv_id, fn, ln, notes if idx == 1 else "", fu_text, 1 if fu_text else 0, idx, now_iso),
+            (inv_id, fn, ln, notes if idx == 1 else "", fu_text, 1 if fu_text else 0, leb_inv, cle_inv, idx, now_iso),
         )
 
-    log_change(conn, user["username"], "create", "invitation", inv_id, f"Added invitation '{inv_name}' ({family}, {initial_guests} guests)")
+    log_change(conn, user["display_name"], "create", "invitation", inv_id, f"Added invitation '{inv_name}' ({family}, {initial_guests} guests)")
     conn.commit()
     conn.close()
-    return {"ok": True, "id": inv_id}
+    return {"ok": True, "id": inv_id, "rsvp_code": code}
 
 
 @app.put("/api/invitations/{inv_id}")
-async def update_invitation(inv_id: int, payload: dict, user: dict = Depends(get_current_user)):
+async def update_invitation(inv_id: int, payload: dict, user: dict = Depends(require_perm("can_edit_guests"))):
     conn = get_db()
     row = conn.execute("SELECT * FROM invitations WHERE id = ?", (inv_id,)).fetchone()
     if not row:
         conn.close()
         raise HTTPException(status_code=404, detail="Invitation not found")
-
     old = dict(row)
+    if not family_allowed(user, old["family"]):
+        conn.close()
+        raise HTTPException(status_code=403, detail="Not permitted for this family")
+
     new_name = str(payload.get("invitation_name", old["invitation_name"])).strip()
     new_fam = str(payload.get("family", old["family"])).strip() or "Friends"
+    if not family_allowed(user, new_fam):
+        conn.close()
+        raise HTTPException(status_code=403, detail=f"Not permitted to move to '{new_fam}'")
     new_addr = str(payload.get("address", old["address"]) or "").strip()
     new_conf = 1 if payload.get("to_confirm", old["to_confirm"]) else 0
     new_notes = str(payload.get("notes", old["notes"]) or "").strip()
+    new_leb = 1 if payload.get("lebanon_invited", old["lebanon_invited"]) else 0
+    new_cle = 1 if payload.get("cleveland_invited", old["cleveland_invited"]) else 0
 
     conn.execute("INSERT OR IGNORE INTO families (name) VALUES (?)", (new_fam,))
     conn.execute(
-        "UPDATE invitations SET invitation_name=?, family=?, address=?, to_confirm=?, notes=? WHERE id=?",
-        (new_name, new_fam, new_addr, new_conf, new_notes, inv_id),
+        """
+        UPDATE invitations
+        SET invitation_name=?, family=?, address=?, to_confirm=?, notes=?, lebanon_invited=?, cleveland_invited=?
+        WHERE id=?
+        """,
+        (new_name, new_fam, new_addr, new_conf, new_notes, new_leb, new_cle, inv_id),
     )
+
+    # Sync newly enabled event to child guests so they inherit the invite
+    if new_leb and not old["lebanon_invited"]:
+        conn.execute("UPDATE guests SET lebanon_invited = 1 WHERE invitation_id = ?", (inv_id,))
+    if new_cle and not old["cleveland_invited"]:
+        conn.execute("UPDATE guests SET cleveland_invited = 1 WHERE invitation_id = ?", (inv_id,))
 
     diffs = []
     for k, o, n in [
         ("invitation_name", old["invitation_name"], new_name),
         ("family", old["family"], new_fam),
         ("address", old["address"], new_addr),
-        ("to_confirm", old["to_confirm"], new_conf),
+        ("lebanon_invited", old["lebanon_invited"], new_leb),
+        ("cleveland_invited", old["cleveland_invited"], new_cle),
         ("notes", old["notes"], new_notes),
     ]:
         if o != n:
             diffs.append(f"{k}: '{o}' -> '{n}'")
     if diffs:
-        log_change(conn, user["username"], "update", "invitation", inv_id, f"Updated invitation '{new_name}'", "; ".join(diffs))
+        log_change(conn, user["display_name"], "update", "invitation", inv_id, f"Updated invitation '{new_name}'", "; ".join(diffs))
 
     conn.commit()
     conn.close()
@@ -460,11 +1137,14 @@ async def update_invitation(inv_id: int, payload: dict, user: dict = Depends(get
 
 
 @app.delete("/api/invitations/{inv_id}")
-async def delete_invitation(inv_id: int, user: dict = Depends(get_current_user)):
+async def delete_invitation(inv_id: int, user: dict = Depends(require_perm("can_delete_guests"))):
     conn = get_db()
     row = conn.execute("SELECT invitation_name, family FROM invitations WHERE id = ?", (inv_id,)).fetchone()
     if row:
-        log_change(conn, user["username"], "delete", "invitation", inv_id, f"Deleted invitation '{row['invitation_name']}' ({row['family']})")
+        if not family_allowed(user, row["family"]):
+            conn.close()
+            raise HTTPException(status_code=403, detail="Not permitted for this family")
+        log_change(conn, user["display_name"], "delete", "invitation", inv_id, f"Deleted invitation '{row['invitation_name']}' ({row['family']})")
     conn.execute("DELETE FROM invitations WHERE id = ?", (inv_id,))
     conn.commit()
     conn.close()
@@ -472,16 +1152,19 @@ async def delete_invitation(inv_id: int, user: dict = Depends(get_current_user))
 
 
 @app.post("/api/invitations/{inv_id}/guests")
-async def add_guest(inv_id: int, payload: dict, user: dict = Depends(get_current_user)):
+async def add_guest(inv_id: int, payload: dict, user: dict = Depends(require_perm("can_edit_guests"))):
     conn = get_db()
     inv = conn.execute("SELECT * FROM invitations WHERE id = ?", (inv_id,)).fetchone()
     if not inv:
         conn.close()
         raise HTTPException(status_code=404, detail="Invitation not found")
+    if not family_allowed(user, inv["family"]):
+        conn.close()
+        raise HTTPException(status_code=403, detail="Not permitted for this family")
+
     cnt = conn.execute("SELECT COUNT(*) AS c FROM guests WHERE invitation_id = ?", (inv_id,)).fetchone()["c"]
     next_idx = cnt + 1
     def_fn, def_ln = build_placeholder_name(inv["invitation_name"], inv["family"], next_idx)
-
     fn = str(payload.get("first_name", "")).strip()
     ln = str(payload.get("last_name", "")).strip()
     if not fn and not ln:
@@ -494,28 +1177,28 @@ async def add_guest(inv_id: int, payload: dict, user: dict = Depends(get_current
         """
         INSERT INTO guests (
             invitation_id, first_name, last_name, phone, address, email, notes,
-            follow_up, needs_followup, dietary_restrictions, child_under_8, table_number, sort_order, created_at
-        ) VALUES (?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            follow_up, needs_followup, dietary_restrictions, child_under_8, table_number,
+            lebanon_invited, lebanon_rsvp, lebanon_table,
+            cleveland_invited, cleveland_rsvp, cleveland_table,
+            sort_order, created_at
+        ) VALUES (?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, '', ?, 'pending', '', ?, 'pending', '', ?, ?)
         """,
         (
-            inv_id,
-            fn,
-            ln,
+            inv_id, fn, ln,
             str(payload.get("phone") or "").strip(),
             str(payload.get("email") or "").strip(),
             str(payload.get("notes") or "").strip(),
-            fu,
-            1 if fu else 0,
+            fu, 1 if fu else 0,
             1 if payload.get("dietary_restrictions") else 0,
             1 if payload.get("child_under_8") else 0,
-            str(payload.get("table_number") or "").strip(),
-            next_idx,
-            now_iso,
+            int(inv["lebanon_invited"]),
+            int(inv["cleveland_invited"]),
+            next_idx, now_iso,
         ),
     )
     gid = cur.lastrowid
     disp = f"{fn} {ln}".strip()
-    log_change(conn, user["username"], "create", "guest", gid, f"Added guest '{disp}' under '{inv['invitation_name']}'")
+    log_change(conn, user["display_name"], "create", "guest", gid, f"Added guest '{disp}' under '{inv['invitation_name']}'")
     conn.commit()
     row = dict(conn.execute("SELECT * FROM guests WHERE id = ?", (gid,)).fetchone())
     conn.close()
@@ -523,17 +1206,20 @@ async def add_guest(inv_id: int, payload: dict, user: dict = Depends(get_current
 
 
 @app.put("/api/guests/{guest_id}")
-async def update_guest(guest_id: int, payload: dict, user: dict = Depends(get_current_user)):
+async def update_guest(guest_id: int, payload: dict, user: dict = Depends(require_perm("can_edit_guests"))):
     conn = get_db()
     row = conn.execute(
-        "SELECT g.*, i.invitation_name FROM guests g JOIN invitations i ON i.id = g.invitation_id WHERE g.id = ?",
+        "SELECT g.*, i.invitation_name, i.family FROM guests g JOIN invitations i ON i.id = g.invitation_id WHERE g.id = ?",
         (guest_id,),
     ).fetchone()
     if not row:
         conn.close()
         raise HTTPException(status_code=404, detail="Guest not found")
-
     old = dict(row)
+    if not family_allowed(user, old["family"]):
+        conn.close()
+        raise HTTPException(status_code=403, detail="Not permitted for this family")
+
     new_fn = str(payload.get("first_name", old["first_name"]) or "").strip()
     new_ln = str(payload.get("last_name", old["last_name"]) or "").strip()
     new_phone = str(payload.get("phone", old["phone"]) or "").strip()
@@ -543,35 +1229,53 @@ async def update_guest(guest_id: int, payload: dict, user: dict = Depends(get_cu
     new_needs_fu = 1 if new_fu else 0
     new_diet = 1 if payload.get("dietary_restrictions", old["dietary_restrictions"]) else 0
     new_child = 1 if payload.get("child_under_8", old["child_under_8"]) else 0
-    new_table = str(payload.get("table_number", old["table_number"]) or "").strip()
+    new_leb_inv = 1 if payload.get("lebanon_invited", old["lebanon_invited"]) else 0
+    new_leb_rsvp = str(payload.get("lebanon_rsvp", old["lebanon_rsvp"]) or "pending").lower()
+    if new_leb_rsvp not in VALID_RSVP:
+        new_leb_rsvp = "pending"
+    new_leb_tbl = str(payload.get("lebanon_table", old["lebanon_table"]) or "").strip()
+    new_cle_inv = 1 if payload.get("cleveland_invited", old["cleveland_invited"]) else 0
+    new_cle_rsvp = str(payload.get("cleveland_rsvp", old["cleveland_rsvp"]) or "pending").lower()
+    if new_cle_rsvp not in VALID_RSVP:
+        new_cle_rsvp = "pending"
+    new_cle_tbl = str(payload.get("cleveland_table", old["cleveland_table"]) or "").strip()
 
     conn.execute(
         """
         UPDATE guests
         SET first_name=?, last_name=?, phone=?, email=?, notes=?, follow_up=?, needs_followup=?,
-            dietary_restrictions=?, child_under_8=?, table_number=?
+            dietary_restrictions=?, child_under_8=?, table_number=?,
+            lebanon_invited=?, lebanon_rsvp=?, lebanon_table=?,
+            cleveland_invited=?, cleveland_rsvp=?, cleveland_table=?
         WHERE id=?
         """,
-        (new_fn, new_ln, new_phone, new_email, new_notes, new_fu, new_needs_fu, new_diet, new_child, new_table, guest_id),
+        (
+            new_fn, new_ln, new_phone, new_email, new_notes, new_fu, new_needs_fu,
+            new_diet, new_child, new_leb_tbl,
+            new_leb_inv, new_leb_rsvp, new_leb_tbl,
+            new_cle_inv, new_cle_rsvp, new_cle_tbl,
+            guest_id,
+        ),
     )
 
     diffs = []
     for k, o, n in [
-        ("first_name", old["first_name"], new_fn),
-        ("last_name", old["last_name"], new_ln),
+        ("name", f"{old['first_name']} {old['last_name']}".strip(), f"{new_fn} {new_ln}".strip()),
         ("phone", old["phone"], new_phone),
         ("email", old["email"], new_email),
-        ("notes", old["notes"], new_notes),
+        ("lebanon_rsvp", old["lebanon_rsvp"], new_leb_rsvp),
+        ("lebanon_table", old["lebanon_table"], new_leb_tbl),
+        ("cleveland_rsvp", old["cleveland_rsvp"], new_cle_rsvp),
+        ("cleveland_table", old["cleveland_table"], new_cle_tbl),
+        ("dietary", old["dietary_restrictions"], new_diet),
+        ("child_<8", old["child_under_8"], new_child),
         ("follow_up", old["follow_up"], new_fu),
-        ("dietary_restrictions", old["dietary_restrictions"], new_diet),
-        ("child_under_8", old["child_under_8"], new_child),
-        ("table_number", old["table_number"], new_table),
     ]:
         if o != n:
             diffs.append(f"{k}: '{o}' -> '{n}'")
     if diffs:
         disp = f"{new_fn} {new_ln}".strip() or f"Guest #{guest_id}"
-        log_change(conn, user["username"], "update", "guest", guest_id, f"Updated '{disp}' ({old['invitation_name']})", "; ".join(diffs))
+        log_change(conn, user["display_name"], "update", "guest", guest_id, f"Updated '{disp}' ({old['invitation_name']})", "; ".join(diffs))
 
     conn.commit()
     updated = dict(conn.execute("SELECT * FROM guests WHERE id = ?", (guest_id,)).fetchone())
@@ -580,40 +1284,315 @@ async def update_guest(guest_id: int, payload: dict, user: dict = Depends(get_cu
 
 
 @app.delete("/api/guests/{guest_id}")
-async def delete_guest(guest_id: int, user: dict = Depends(get_current_user)):
+async def delete_guest(guest_id: int, user: dict = Depends(require_perm("can_edit_guests"))):
     conn = get_db()
     row = conn.execute(
-        "SELECT g.first_name, g.last_name, i.invitation_name FROM guests g JOIN invitations i ON i.id = g.invitation_id WHERE g.id = ?",
+        "SELECT g.first_name, g.last_name, i.invitation_name, i.family FROM guests g JOIN invitations i ON i.id = g.invitation_id WHERE g.id = ?",
         (guest_id,),
     ).fetchone()
     if row:
+        if not family_allowed(user, row["family"]):
+            conn.close()
+            raise HTTPException(status_code=403, detail="Not permitted for this family")
         disp = f"{row['first_name']} {row['last_name']}".strip()
-        log_change(conn, user["username"], "delete", "guest", guest_id, f"Removed guest '{disp}' from '{row['invitation_name']}'")
+        log_change(conn, user["display_name"], "delete", "guest", guest_id, f"Removed guest '{disp}' from '{row['invitation_name']}'")
     conn.execute("DELETE FROM guests WHERE id = ?", (guest_id,))
     conn.commit()
     conn.close()
     return {"ok": True}
 
 
+@app.get("/api/invitations/{inv_id}/qr.svg")
+async def invitation_qr(inv_id: int, user: dict = Depends(require_perm("can_view_guests"))):
+    conn = get_db()
+    inv = conn.execute("SELECT rsvp_code, family FROM invitations WHERE id = ?", (inv_id,)).fetchone()
+    settings = get_settings(conn)
+    conn.close()
+    if not inv:
+        raise HTTPException(status_code=404, detail="Invitation not found")
+    if not family_allowed(user, inv["family"]):
+        raise HTTPException(status_code=403, detail="Not permitted for this family")
+
+    base = (settings.get("primary_url") or "https://www.michoandgigi.com").rstrip("/")
+    url = f"{base}/r/{inv['rsvp_code']}"
+    qr = segno.make(url, error="m")
+    buf = io.BytesIO()
+    qr.save(buf, kind="svg", scale=6, border=2, dark="#111827", light="#ffffff")
+    return Response(content=buf.getvalue(), media_type="image/svg+xml")
+
+
+# ---------- Admin: User Groups, Individual Users, Settings & Audit ----------
+
+@app.get("/api/admin/rbac")
+async def admin_get_rbac(user: dict = Depends(require_perm("can_manage_users"))):
+    conn = get_db()
+    groups = []
+    for r in conn.execute("SELECT * FROM user_groups ORDER BY is_admin DESC, id ASC").fetchall():
+        d = dict(r)
+        try:
+            d["allowed_families"] = json.loads(d["allowed_families"] or '["*"]')
+        except Exception:
+            d["allowed_families"] = ["*"]
+        groups.append(d)
+    users = [
+        dict(r)
+        for r in conn.execute(
+            """
+            SELECT u.id, u.username, u.display_name, u.group_id, u.active, u.created_at, g.name AS group_name
+            FROM app_users u
+            JOIN user_groups g ON g.id = u.group_id
+            ORDER BY u.id ASC
+            """
+        ).fetchall()
+    ]
+    families = [r["name"] for r in conn.execute("SELECT name FROM families ORDER BY name ASC").fetchall()]
+    settings = get_settings(conn)
+    conn.close()
+    return {"groups": groups, "users": users, "families": families, "settings": settings}
+
+
+@app.post("/api/admin/groups")
+async def admin_create_group(payload: dict, user: dict = Depends(require_perm("can_manage_users"))):
+    name = str(payload.get("name", "")).strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="Group name required")
+    fams = payload.get("allowed_families")
+    if not isinstance(fams, list) or not fams:
+        fams = ["*"]
+    conn = get_db()
+    cur = conn.cursor()
+    try:
+        cur.execute(
+            """
+            INSERT INTO user_groups (
+                name, description, is_admin, can_view_guests, can_edit_guests, can_delete_guests,
+                can_send_invites, can_moderate_photos, can_view_audit, can_manage_users,
+                allowed_families, allowed_events, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                name,
+                str(payload.get("description") or "").strip(),
+                1 if payload.get("is_admin") else 0,
+                1 if payload.get("can_view_guests", True) else 0,
+                1 if payload.get("can_edit_guests", True) else 0,
+                1 if payload.get("can_delete_guests", False) else 0,
+                1 if payload.get("can_send_invites", True) else 0,
+                1 if payload.get("can_moderate_photos", False) else 0,
+                1 if payload.get("can_view_audit", False) else 0,
+                1 if payload.get("can_manage_users", False) else 0,
+                json.dumps(fams),
+                str(payload.get("allowed_events") or "both"),
+                datetime.utcnow().isoformat() + "Z",
+            ),
+        )
+        gid = cur.lastrowid
+        log_change(conn, user["display_name"], "create", "group", gid, f"Created user group '{name}'")
+        conn.commit()
+    except sqlite3.IntegrityError:
+        conn.close()
+        raise HTTPException(status_code=400, detail="Group name already exists")
+    conn.close()
+    return {"ok": True, "id": gid}
+
+
+@app.put("/api/admin/groups/{group_id}")
+async def admin_update_group(group_id: int, payload: dict, user: dict = Depends(require_perm("can_manage_users"))):
+    conn = get_db()
+    row = conn.execute("SELECT * FROM user_groups WHERE id = ?", (group_id,)).fetchone()
+    if not row:
+        conn.close()
+        raise HTTPException(status_code=404, detail="Group not found")
+    fams = payload.get("allowed_families")
+    fams_json = json.dumps(fams) if isinstance(fams, list) and fams else row["allowed_families"]
+    conn.execute(
+        """
+        UPDATE user_groups
+        SET name=?, description=?, is_admin=?, can_view_guests=?, can_edit_guests=?, can_delete_guests=?,
+            can_send_invites=?, can_moderate_photos=?, can_view_audit=?, can_manage_users=?,
+            allowed_families=?, allowed_events=?
+        WHERE id=?
+        """,
+        (
+            str(payload.get("name", row["name"])).strip() or row["name"],
+            str(payload.get("description", row["description"]) or "").strip(),
+            1 if payload.get("is_admin", row["is_admin"]) else 0,
+            1 if payload.get("can_view_guests", row["can_view_guests"]) else 0,
+            1 if payload.get("can_edit_guests", row["can_edit_guests"]) else 0,
+            1 if payload.get("can_delete_guests", row["can_delete_guests"]) else 0,
+            1 if payload.get("can_send_invites", row["can_send_invites"]) else 0,
+            1 if payload.get("can_moderate_photos", row["can_moderate_photos"]) else 0,
+            1 if payload.get("can_view_audit", row["can_view_audit"]) else 0,
+            1 if payload.get("can_manage_users", row["can_manage_users"]) else 0,
+            fams_json,
+            str(payload.get("allowed_events", row["allowed_events"]) or "both"),
+            group_id,
+        ),
+    )
+    log_change(conn, user["display_name"], "update", "group", group_id, f"Updated user group '{payload.get('name', row['name'])}'")
+    conn.commit()
+    conn.close()
+    return {"ok": True}
+
+
+@app.delete("/api/admin/groups/{group_id}")
+async def admin_delete_group(group_id: int, user: dict = Depends(require_perm("can_manage_users"))):
+    conn = get_db()
+    in_use = conn.execute("SELECT COUNT(*) AS c FROM app_users WHERE group_id = ?", (group_id,)).fetchone()["c"]
+    if in_use > 0:
+        conn.close()
+        raise HTTPException(status_code=400, detail="Reassign users out of this group before deleting it")
+    conn.execute("DELETE FROM user_groups WHERE id = ? AND name != 'Admins'", (group_id,))
+    log_change(conn, user["display_name"], "delete", "group", group_id, f"Deleted user group #{group_id}")
+    conn.commit()
+    conn.close()
+    return {"ok": True}
+
+
+@app.post("/api/admin/users")
+async def admin_create_user(payload: dict, user: dict = Depends(require_perm("can_manage_users"))):
+    uname = str(payload.get("username", "")).strip()
+    display = str(payload.get("display_name") or uname).strip()
+    pw = str(payload.get("password", ""))
+    group_id = int(payload.get("group_id") or 0)
+    if not uname or len(pw) < 4 or not group_id:
+        raise HTTPException(status_code=400, detail="Username, password (4+ chars), and group are required")
+    conn = get_db()
+    cur = conn.cursor()
+    try:
+        cur.execute(
+            "INSERT INTO app_users (username, display_name, password_hash, group_id, active, created_at) VALUES (?, ?, ?, ?, 1, ?)",
+            (uname, display, hash_password(pw), group_id, datetime.utcnow().isoformat() + "Z"),
+        )
+        uid = cur.lastrowid
+        log_change(conn, user["display_name"], "create", "user", uid, f"Created user '{display}' (@{uname})")
+        conn.commit()
+    except sqlite3.IntegrityError:
+        conn.close()
+        raise HTTPException(status_code=400, detail="Username already exists")
+    conn.close()
+    return {"ok": True, "id": uid}
+
+
+@app.put("/api/admin/users/{user_id}")
+async def admin_update_user(user_id: int, payload: dict, user: dict = Depends(require_perm("can_manage_users"))):
+    conn = get_db()
+    row = conn.execute("SELECT * FROM app_users WHERE id = ?", (user_id,)).fetchone()
+    if not row:
+        conn.close()
+        raise HTTPException(status_code=404, detail="User not found")
+    display = str(payload.get("display_name", row["display_name"])).strip() or row["username"]
+    group_id = int(payload.get("group_id", row["group_id"]))
+    active = 1 if payload.get("active", row["active"]) else 0
+    pw = str(payload.get("password") or "")
+    if pw:
+        conn.execute(
+            "UPDATE app_users SET display_name=?, group_id=?, active=?, password_hash=? WHERE id=?",
+            (display, group_id, active, hash_password(pw), user_id),
+        )
+    else:
+        conn.execute(
+            "UPDATE app_users SET display_name=?, group_id=?, active=? WHERE id=?",
+            (display, group_id, active, user_id),
+        )
+    log_change(conn, user["display_name"], "update", "user", user_id, f"Updated user '{display}'")
+    conn.commit()
+    conn.close()
+    return {"ok": True}
+
+
+@app.delete("/api/admin/users/{user_id}")
+async def admin_delete_user(user_id: int, user: dict = Depends(require_perm("can_manage_users"))):
+    conn = get_db()
+    row = conn.execute("SELECT display_name, username FROM app_users WHERE id = ?", (user_id,)).fetchone()
+    if row:
+        log_change(conn, user["display_name"], "delete", "user", user_id, f"Deleted user '{row['display_name']}' (@{row['username']})")
+    conn.execute("DELETE FROM app_users WHERE id = ?", (user_id,))
+    conn.commit()
+    conn.close()
+    return {"ok": True}
+
+
+@app.put("/api/admin/settings")
+async def admin_update_settings(payload: dict, user: dict = Depends(require_perm("can_manage_users"))):
+    conn = get_db()
+    for k, v in payload.items():
+        if k in DEFAULT_SETTINGS:
+            conn.execute("INSERT OR REPLACE INTO site_settings (key, value) VALUES (?, ?)", (k, str(v or "").strip()))
+    log_change(conn, user["display_name"], "update", "settings", "site", "Updated wedding site settings")
+    conn.commit()
+    conn.close()
+    return {"ok": True}
+
+
 @app.get("/api/audit")
-async def get_audit_log(limit: int = 200, user: dict = Depends(get_current_user)):
-    if user.get("role") != "admin":
-        raise HTTPException(status_code=403, detail="Admin access required")
+async def get_audit_log(limit: int = 200, user: dict = Depends(require_perm("can_view_audit"))):
     conn = get_db()
     rows = [dict(r) for r in conn.execute("SELECT * FROM audit_log ORDER BY id DESC LIMIT ?", (min(limit, 1000),)).fetchall()]
     conn.close()
-    pub_file = DATA_DIR / "public_url.txt"
-    public_url = pub_file.read_text(encoding="utf-8").strip() if pub_file.exists() else ""
-    return {"logs": rows, "public_url": public_url}
+    return {"logs": rows}
+
+
+# ---------- Phase 2 Ready Webhooks (WhatsApp / SMS Text-to-RSVP) ----------
+
+@app.post("/api/webhooks/text-rsvp")
+async def text_rsvp_webhook(payload: dict):
+    """Generic webhook ready for Twilio SMS or WhatsApp Cloud API bridge:
+    Accepts { 'from': '+1...', 'body': 'YES 2', 'channel': 'whatsapp'|'sms', 'event': 'lebanon'|'cleveland' }.
+    """
+    sender = normalize_phone(str(payload.get("from") or ""))
+    body = str(payload.get("body") or "").strip().upper()
+    channel = str(payload.get("channel") or "sms").lower()
+    if len(sender) < 7 or not body:
+        raise HTTPException(status_code=400, detail="Missing sender phone or message body")
+
+    status = "attending" if body.startswith(("YES", "Y", "ATTENDING", "COMING")) else (
+        "declined" if body.startswith(("NO", "N", "DECLINE", "CANT", "CAN'T")) else None
+    )
+    if not status:
+        return {"ok": False, "reply": "Reply YES or NO to update your RSVP, or visit www.michoandgigi.com/rsvp"}
+
+    conn = get_db()
+    matched_inv = None
+    for g in conn.execute("SELECT invitation_id, phone FROM guests WHERE phone != ''").fetchall():
+        if normalize_phone(g["phone"]).endswith(sender[-7:]):
+            matched_inv = conn.execute("SELECT * FROM invitations WHERE id = ?", (g["invitation_id"],)).fetchone()
+            break
+
+    if not matched_inv:
+        conn.close()
+        return {"ok": False, "reply": "We couldn't match your phone number. Please RSVP at www.michoandgigi.com/rsvp"}
+
+    event_target = str(payload.get("event") or ("lebanon" if channel == "whatsapp" else "cleveland")).lower()
+    col = "cleveland_rsvp" if event_target == "cleveland" else "lebanon_rsvp"
+    conn.execute(f"UPDATE guests SET {col} = ? WHERE invitation_id = ?", (status, matched_inv["id"]))
+    log_change(
+        conn,
+        f"{channel.upper()} Bot ({matched_inv['invitation_name']})",
+        "rsvp",
+        "invitation",
+        matched_inv["id"],
+        f"{channel.upper()} RSVP '{status}' for {event_target.title()} ({matched_inv['invitation_name']})",
+        f"Raw message: {body}",
+    )
+    conn.commit()
+    conn.close()
+    return {
+        "ok": True,
+        "reply": f"Thank you! Marked {matched_inv['invitation_name']} as {status.title()} for {event_target.title()}.",
+    }
 
 
 @app.get("/api/export.csv")
-async def export_csv(user: dict = Depends(get_current_user)):
+async def export_csv(user: dict = Depends(require_perm("can_view_guests"))):
     conn = get_db()
     rows = conn.execute(
         """
-        SELECT i.id AS inv_id, i.family, i.invitation_name, i.address AS inv_address, i.notes AS inv_notes,
-               g.first_name, g.last_name, g.phone, g.email, g.table_number,
+        SELECT i.id AS inv_id, i.family, i.invitation_name, i.address AS inv_address, i.rsvp_code,
+               i.lebanon_invited AS inv_leb, i.cleveland_invited AS inv_cle, i.notes AS inv_notes,
+               g.first_name, g.last_name, g.phone, g.email,
+               g.lebanon_invited, g.lebanon_rsvp, g.lebanon_table,
+               g.cleveland_invited, g.cleveland_rsvp, g.cleveland_table,
                g.dietary_restrictions, g.child_under_8, g.notes AS guest_notes, g.follow_up
         FROM invitations i
         LEFT JOIN guests g ON g.invitation_id = i.id
@@ -626,17 +1605,26 @@ async def export_csv(user: dict = Depends(get_current_user)):
     w = csv.writer(buf)
     w.writerow(
         [
-            "Invitation ID", "Family", "Name on Invitation", "Invitation Address",
-            "First Name", "Last Name", "Phone Number", "Email", "Table #",
+            "Invitation ID", "RSVP Code", "Family", "Name on Invitation", "Invitation Address",
+            "First Name", "Last Name", "Phone Number", "Email",
+            "Lebanon Invited", "Lebanon RSVP", "Lebanon Table #",
+            "Cleveland Invited", "Cleveland RSVP", "Cleveland Table #",
             "Dietary Restrictions", "Child Under 8", "Notes", "Follow-Up",
         ]
     )
     for r in rows:
+        if not family_allowed(user, r["family"] or "Friends"):
+            continue
         w.writerow(
             [
-                r["inv_id"], r["family"], r["invitation_name"], r["inv_address"] or "",
-                r["first_name"] or "", r["last_name"] or "",
-                r["phone"] or "", r["email"] or "", r["table_number"] or "",
+                r["inv_id"], r["rsvp_code"], r["family"], r["invitation_name"], r["inv_address"] or "",
+                r["first_name"] or "", r["last_name"] or "", r["phone"] or "", r["email"] or "",
+                "Yes" if (r["inv_leb"] and r["lebanon_invited"]) else "No",
+                r["lebanon_rsvp"] or "pending",
+                r["lebanon_table"] or "",
+                "Yes" if (r["inv_cle"] and r["cleveland_invited"]) else "No",
+                r["cleveland_rsvp"] or "pending",
+                r["cleveland_table"] or "",
                 "Yes" if r["dietary_restrictions"] else "No",
                 "Yes" if r["child_under_8"] else "No",
                 r["guest_notes"] or r["inv_notes"] or "",
@@ -647,5 +1635,5 @@ async def export_csv(user: dict = Depends(get_current_user)):
     return StreamingResponse(
         iter([buf.getvalue()]),
         media_type="text/csv",
-        headers={"Content-Disposition": "attachment; filename=wedding_guest_list.csv"},
+        headers={"Content-Disposition": "attachment; filename=wedding_guest_list_v3.csv"},
     )
