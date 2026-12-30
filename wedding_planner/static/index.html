@@ -127,6 +127,20 @@
     .field-lbl { font-size: 11px; color: var(--muted); margin-bottom: 3px; display: block; }
     .gallery { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
     @media (min-width: 700px) { .gallery { grid-template-columns: repeat(3, 1fr); } }
+    .showcase-grid { display: grid; grid-template-columns: 1fr; gap: 12px; }
+    @media (min-width: 640px) { .showcase-grid { grid-template-columns: repeat(3, 1fr); } }
+    .showcase-photo {
+      border-radius: 14px; overflow: hidden; border: 1px solid var(--border);
+      background: var(--bg); aspect-ratio: 4 / 3; cursor: pointer; position: relative;
+    }
+    .showcase-photo img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform 0.3s ease; }
+    .showcase-photo:hover img { transform: scale(1.03); }
+    .video-grid { display: grid; grid-template-columns: 1fr; gap: 12px; }
+    @media (min-width: 700px) { .video-grid { grid-template-columns: repeat(2, 1fr); } }
+    .showcase-video {
+      border-radius: 14px; overflow: hidden; border: 1px solid var(--border); background: var(--bg);
+    }
+    .showcase-video video { width: 100%; max-height: 360px; display: block; background: #000; }
     .media-card { background: var(--bg); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
     .media-card img, .media-card video { width: 100%; height: 180px; object-fit: cover; display: block; background: #000; }
     .modal-backdrop {
@@ -182,6 +196,9 @@
       user: null,
       settings: {},
       photoCount: 0,
+      featuredMedia: [],
+      canViewEngagement: false,
+      engagementVisibility: "helpers",
       // RSVP
       rsvpCodeFromUrl: "",
       rsvpInv: null,
@@ -325,6 +342,8 @@
       const timeLabel = formatTime12(s.lebanon_time || "16:00");
       const cd = countdownParts(s.lebanon_date, s.lebanon_time);
       startCountdownTick();
+      const featPhotos = (state.featuredMedia || []).filter(m => m.media_type === "photo");
+      const featVideos = (state.featuredMedia || []).filter(m => m.media_type === "video");
       return `
         <section class="card hero">
           <div class="eyebrow">Together With Their Families</div>
@@ -342,6 +361,37 @@
             ${perms().can_view_guests ? `<button class="btn btn-blue" onclick="goPage('guests')">📋 Manage Guest List</button>` : ""}
           </div>
         </section>
+
+        ${(featPhotos.length || featVideos.length) ? `
+          <section class="card">
+            <div class="between" style="margin-bottom:12px">
+              <div>
+                <div class="eyebrow" style="margin-bottom:2px">Our Story</div>
+                <h2 style="margin:0;font-size:18px">💍 Engagement Moments</h2>
+              </div>
+              ${state.canViewEngagement ? `<button class="btn btn-sm" onclick="state.photoFilter='engagement';goPage('photos')">View Full Engagement Album →</button>` : ""}
+            </div>
+            ${featPhotos.length ? `
+              <div class="showcase-grid" style="${featVideos.length ? "margin-bottom:14px" : ""}">
+                ${featPhotos.map(p => `
+                  <div class="showcase-photo" onclick="openLightbox('${API_BASE}${esc(p.url)}', '${esc(p.caption || "Engagement")}')">
+                    <img src="${API_BASE}${esc(p.url)}" loading="lazy" alt="${esc(p.caption || "Engagement photo")}" />
+                  </div>
+                `).join("")}
+              </div>
+            ` : ""}
+            ${featVideos.length ? `
+              <div class="video-grid">
+                ${featVideos.map(v => `
+                  <div class="showcase-video">
+                    <video src="${API_BASE}${esc(v.url)}" controls playsinline preload="metadata"></video>
+                    ${v.caption ? `<div class="small muted" style="padding:8px 12px">${esc(v.caption)}</div>` : ""}
+                  </div>
+                `).join("")}
+              </div>
+            ` : ""}
+          </section>
+        ` : ""}
 
         <div class="grid-2">
           <div class="card">
@@ -446,6 +496,7 @@
     function renderPhotos() {
       const f = state.photoFilter;
       const items = state.photos.filter(p => f === "all" || p.event === f);
+      const visLabel = state.engagementVisibility === "public" ? "Public" : state.engagementVisibility === "admins" ? "Admins Only" : "Admins & Helpers";
       return `
         <div class="card">
           <h2 style="margin:0 0 6px">📸 Share Wedding Photos &amp; Videos</h2>
@@ -454,6 +505,7 @@
             <div>
               <label class="field-lbl">Event Album</label>
               <select id="up-event" class="input">
+                ${state.canViewEngagement ? `<option value="engagement">💍 Engagement Photos (${visLabel})</option>` : ""}
                 <option value="lebanon">🇱🇧 Lebanon Wedding (Aug 7, 2027)</option>
                 <option value="cleveland">🇺🇸 Cleveland Reception</option>
               </select>
@@ -465,41 +517,49 @@
           </div>
           <div class="field-grid" style="margin-bottom:10px">
             <div>
-              <label class="field-lbl">Photo or Video (up to 60 MB)</label>
+              <label class="field-lbl">Photo or Video (up to 300 MB)</label>
               <input id="up-file" type="file" accept="image/*,video/*" class="input" />
             </div>
             <div>
               <label class="field-lbl">Caption (optional)</label>
-              <input id="up-caption" class="input" placeholder="Zaffe, first dance, group shot..." />
+              <input id="up-caption" class="input" placeholder="Engagement, Zaffe, first dance..." />
             </div>
           </div>
-          <button class="btn btn-primary" onclick="uploadPhoto()">⬆️ Upload Photo / Video</button>
+          <div class="between">
+            ${state.canModeratePhotos ? `<label class="small"><input type="checkbox" id="up-featured" /> ⭐ Also feature on Home landing page</label>` : `<span></span>`}
+            <button class="btn btn-primary" onclick="uploadPhoto()">⬆️ Upload Photo / Video</button>
+          </div>
         </div>
 
         <div class="between" style="margin-bottom:10px">
-          <div class="row">
+          <div class="scroll-row">
             <button class="btn btn-sm ${f === "all" ? "btn-primary" : ""}" onclick="state.photoFilter='all';renderPage()">All (${state.photos.length})</button>
+            ${state.canViewEngagement ? `<button class="btn btn-sm ${f === "engagement" ? "btn-primary" : ""}" onclick="state.photoFilter='engagement';renderPage()">💍 Engagement ${state.engagementVisibility !== "public" ? "🔒" : ""}</button>` : ""}
             <button class="btn btn-sm ${f === "lebanon" ? "btn-primary" : ""}" onclick="state.photoFilter='lebanon';renderPage()">🇱🇧 Lebanon</button>
             <button class="btn btn-sm ${f === "cleveland" ? "btn-primary" : ""}" onclick="state.photoFilter='cleveland';renderPage()">🇺🇸 Cleveland</button>
           </div>
         </div>
 
-        ${items.length === 0 ? `<div class="card muted" style="text-align:center;padding:32px">No photos or videos uploaded yet — be the first to share a memory!</div>` : `
+        ${items.length === 0 ? `<div class="card muted" style="text-align:center;padding:32px">No photos or videos in this album yet — be the first to share a memory!</div>` : `
           <div class="gallery">
             ${items.map(m => `
               <div class="media-card">
                 ${m.media_type === "video"
                   ? `<video src="${API_BASE}${esc(m.url)}" controls playsinline preload="metadata"></video>`
-                  : `<a href="${API_BASE}${esc(m.url)}" target="_blank"><img src="${API_BASE}${esc(m.url)}" loading="lazy" alt="${esc(m.caption || m.original_name)}" /></a>`}
+                  : `<img style="cursor:pointer" onclick="openLightbox('${API_BASE}${esc(m.url)}', '${esc(m.caption || m.uploader_name)}')" src="${API_BASE}${esc(m.url)}" loading="lazy" alt="${esc(m.caption || m.original_name)}" />`}
                 <div style="padding:10px">
                   <div class="between">
                     <strong class="small">${esc(m.uploader_name)}</strong>
-                    <span class="pill">${m.event === "cleveland" ? "🇺🇸 CLE" : "🇱🇧 LB"}</span>
+                    <div class="row" style="gap:4px">
+                      ${m.featured_on_home ? `<span class="pill pill-gold">★ Home</span>` : ""}
+                      <span class="pill">${m.event === "engagement" ? "💍 Eng" : m.event === "cleveland" ? "🇺🇸 CLE" : "🇱🇧 LB"}</span>
+                    </div>
                   </div>
                   ${m.caption ? `<div class="small muted" style="margin-top:4px">${esc(m.caption)}</div>` : ""}
                   ${state.canModeratePhotos ? `
                     <div class="row" style="margin-top:8px">
-                      <button class="btn btn-sm" onclick="moderatePhoto(${m.id}, ${m.approved ? "false" : "true"})">${m.approved ? "Hide" : "Approve"}</button>
+                      <button class="btn btn-sm ${m.featured_on_home ? "btn-primary" : ""}" onclick="moderatePhoto(${m.id}, {featured_on_home: ${m.featured_on_home ? "false" : "true"}})">${m.featured_on_home ? "★ Featured" : "☆ Feature"}</button>
+                      <button class="btn btn-sm" onclick="moderatePhoto(${m.id}, {approved: ${m.approved ? "false" : "true"}})">${m.approved ? "Hide" : "Approve"}</button>
                       <button class="btn btn-sm btn-danger" onclick="deletePhoto(${m.id})">Delete</button>
                     </div>
                   ` : ""}
@@ -774,6 +834,14 @@
               <div><label class="field-lbl">Cleveland Reception Date</label><input id="set-cle-date" class="input" value="${esc(s.cleveland_date)}" /></div>
               <div><label class="field-lbl">WhatsApp RSVP Number (with country code)</label><input id="set-wa" class="input" placeholder="e.g. 12165551234" value="${esc(s.whatsapp_number)}" /></div>
               <div><label class="field-lbl">SMS RSVP Number</label><input id="set-sms" class="input" placeholder="e.g. +12165551234" value="${esc(s.sms_number)}" /></div>
+              <div>
+                <label class="field-lbl">Engagement Photo Album Visibility</label>
+                <select id="set-eng-vis" class="input">
+                  <option value="helpers" ${(s.engagement_album_visibility || "helpers") === "helpers" ? "selected" : ""}>🔒 Admins &amp; Family Helpers Only</option>
+                  <option value="public" ${s.engagement_album_visibility === "public" ? "selected" : ""}>🌍 Public (Everyone including Guests)</option>
+                  <option value="admins" ${s.engagement_album_visibility === "admins" ? "selected" : ""}>🛡️ Admins Only</option>
+                </select>
+              </div>
             </div>
             <div style="margin-top:10px"><label class="field-lbl">Lebanon Event Details</label><textarea id="set-leb-det" class="input" rows="2">${esc(s.lebanon_details)}</textarea></div>
             <div style="margin-top:10px"><label class="field-lbl">Cleveland Reception Details</label><textarea id="set-cle-det" class="input" rows="2">${esc(s.cleveland_details)}</textarea></div>
@@ -825,6 +893,9 @@
         const res = await api("api/public/site");
         state.settings = res.settings || {};
         state.photoCount = res.photo_count || 0;
+        state.featuredMedia = res.featured_media || [];
+        state.canViewEngagement = !!res.can_view_engagement;
+        state.engagementVisibility = state.settings.engagement_album_visibility || "helpers";
         state.user = res.user;
         document.getElementById("brand-title").textContent = state.settings.couple_names || "Micho & Gigi";
         document.getElementById("brand-sub").textContent = `${state.settings.lebanon_date || "Aug 7, 2027"} • ${formatTime12(state.settings.lebanon_time || "16:00")} • ${state.settings.lebanon_location || "Lebanon"}`;
@@ -1050,6 +1121,8 @@
         const res = await api("api/public/photos");
         state.photos = res.items || [];
         state.canModeratePhotos = !!res.can_moderate;
+        state.canViewEngagement = !!res.can_view_engagement;
+        state.engagementVisibility = res.engagement_visibility || "helpers";
         renderPage();
       } catch (e) { toast(e.message); }
     }
@@ -1062,6 +1135,7 @@
       fd.append("event", document.getElementById("up-event").value);
       fd.append("uploader_name", document.getElementById("up-name").value || "Guest");
       fd.append("caption", document.getElementById("up-caption").value || "");
+      if (document.getElementById("up-featured")?.checked) fd.append("featured_on_home", "1");
       try {
         toast("Uploading...");
         await api("api/public/photos/upload", { method: "POST", body: fd });
@@ -1070,11 +1144,24 @@
       } catch (e) { toast(e.message); }
     }
 
-    async function moderatePhoto(id, approved) {
+    async function moderatePhoto(id, patch) {
       try {
-        await api(`api/admin/photos/${id}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ approved }) });
+        await api(`api/admin/photos/${id}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(patch) });
+        toast("Updated!");
         await loadPhotos();
+        const site = await api("api/public/site");
+        state.featuredMedia = site.featured_media || [];
       } catch (e) { toast(e.message); }
+    }
+
+    function openLightbox(url, caption) {
+      showModal(`
+        <div style="text-align:center">
+          <img src="${url}" style="max-width:100%;max-height:72vh;border-radius:12px;display:block;margin:0 auto" />
+          ${caption ? `<div class="small muted" style="margin-top:10px">${caption}</div>` : ""}
+          <button class="btn btn-sm" style="margin-top:12px" onclick="closeModal()">Close</button>
+        </div>
+      `);
     }
     async function deletePhoto(id) {
       if (!confirm("Permanently delete this photo/video?")) return;
@@ -1237,6 +1324,7 @@
             lebanon_details: document.getElementById("set-leb-det").value,
             cleveland_details: document.getElementById("set-cle-det").value,
             auto_approve_photos: document.getElementById("set-auto-photo").checked ? "1" : "0",
+            engagement_album_visibility: document.getElementById("set-eng-vis").value,
           }),
         });
         toast("Settings saved!");
