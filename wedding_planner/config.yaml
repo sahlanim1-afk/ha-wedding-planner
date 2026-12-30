@@ -1,5 +1,5 @@
 name: "Wedding Guest List"
-version: "3.0.1"
+version: "3.0.2"
 slug: "wedding_planner"
 description: "Unified mobile-first wedding platform with group-based RBAC, dual-event guest lists & RSVPs, QR/WhatsApp/SMS invites, photo/video sharing, and audit history."
 url: "https://github.com/sahlanim1-afk/ha-wedding-planner"
