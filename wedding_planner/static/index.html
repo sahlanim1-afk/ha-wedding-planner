@@ -77,7 +77,7 @@
     }
     .hero h1 { margin: 8px 0 6px; font-size: 32px; letter-spacing: -0.02em; }
     .eyebrow { font-size: 11px; text-transform: uppercase; letter-spacing: 0.2em; color: var(--accent); font-weight: 700; }
-    .countdown { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; max-width: 340px; margin: 18px auto 20px; }
+    .countdown { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; max-width: 400px; margin: 18px auto 20px; }
     .cd-box { background: var(--bg); border: 1px solid var(--border); border-radius: 12px; padding: 10px 6px; }
     .cd-val { font-size: 22px; font-weight: 800; font-variant-numeric: tabular-nums; color: var(--accent); }
     .cd-lbl { font-size: 11px; color: var(--muted); }
@@ -273,13 +273,41 @@
       renderPage();
     }
 
-    function countdownParts(dateStr) {
-      const target = new Date((dateStr || "2027-08-07") + "T16:00:00Z");
+    function formatTime12(hhmm) {
+      const m = String(hhmm || "16:00").match(/^(\d{1,2}):(\d{2})$/);
+      if (!m) return "4:00 PM";
+      let h = parseInt(m[1], 10);
+      const ap = h >= 12 ? "PM" : "AM";
+      h = h % 12 || 12;
+      return `${h}:${m[2]} ${ap}`;
+    }
+
+    function countdownParts(dateStr, timeStr) {
+      // August in Lebanon is EEST (UTC+03:00)
+      const d = (dateStr || "2027-08-07").trim();
+      const t = (timeStr || "16:00").trim();
+      const target = new Date(`${d}T${t}:00+03:00`);
       const diff = Math.max(0, target - new Date());
       const days = Math.floor(diff / 86400000);
       const hrs = Math.floor((diff % 86400000) / 3600000);
       const mins = Math.floor((diff % 3600000) / 60000);
-      return { days, hrs, mins };
+      const secs = Math.floor((diff % 60000) / 1000);
+      return { days, hrs, mins, secs };
+    }
+
+    function startCountdownTick() {
+      clearInterval(window._cdTimer);
+      window._cdTimer = setInterval(() => {
+        if (state.page !== "home") return;
+        const s = state.settings || {};
+        const cd = countdownParts(s.lebanon_date, s.lebanon_time);
+        const dEl = document.getElementById("cd-days");
+        if (!dEl) return;
+        dEl.textContent = cd.days;
+        document.getElementById("cd-hrs").textContent = String(cd.hrs).padStart(2, "0");
+        document.getElementById("cd-mins").textContent = String(cd.mins).padStart(2, "0");
+        document.getElementById("cd-secs").textContent = String(cd.secs).padStart(2, "0");
+      }, 1000);
     }
 
     function rsvpPill(status) {
@@ -294,16 +322,19 @@
 
     function renderHome() {
       const s = state.settings || {};
-      const cd = countdownParts(s.lebanon_date);
+      const timeLabel = formatTime12(s.lebanon_time || "16:00");
+      const cd = countdownParts(s.lebanon_date, s.lebanon_time);
+      startCountdownTick();
       return `
         <section class="card hero">
           <div class="eyebrow">Together With Their Families</div>
           <h1>${esc(s.couple_names || "Micho & Gigi")}</h1>
-          <div class="muted">${esc(s.lebanon_date || "2027-08-07")} • ${esc(s.lebanon_location || "Lebanon")}</div>
+          <div class="muted">${esc(s.lebanon_date || "2027-08-07")} at ${esc(timeLabel)} (Lebanon Time) • ${esc(s.lebanon_location || "Lebanon")}</div>
           <div class="countdown">
-            <div class="cd-box"><div class="cd-val">${cd.days}</div><div class="cd-lbl">Days</div></div>
-            <div class="cd-box"><div class="cd-val">${cd.hrs}</div><div class="cd-lbl">Hours</div></div>
-            <div class="cd-box"><div class="cd-val">${cd.mins}</div><div class="cd-lbl">Minutes</div></div>
+            <div class="cd-box"><div class="cd-val" id="cd-days">${cd.days}</div><div class="cd-lbl">Days</div></div>
+            <div class="cd-box"><div class="cd-val" id="cd-hrs">${String(cd.hrs).padStart(2, "0")}</div><div class="cd-lbl">Hours</div></div>
+            <div class="cd-box"><div class="cd-val" id="cd-mins">${String(cd.mins).padStart(2, "0")}</div><div class="cd-lbl">Minutes</div></div>
+            <div class="cd-box"><div class="cd-val" id="cd-secs">${String(cd.secs).padStart(2, "0")}</div><div class="cd-lbl">Seconds</div></div>
           </div>
           <div class="row" style="justify-content:center">
             <button class="btn btn-primary" onclick="goPage('rsvp')">💌 RSVP Now</button>
@@ -316,7 +347,7 @@
           <div class="card">
             <div class="between" style="margin-bottom:6px">
               <span class="pill pill-gold">🇱🇧 Event 1</span>
-              <span class="small muted">${esc(s.lebanon_date || "August 7, 2027")}</span>
+              <span class="small muted">${esc(s.lebanon_date || "August 7, 2027")} • ${esc(timeLabel)}</span>
             </div>
             <h3 style="margin:6px 0">${esc(s.lebanon_title || "Lebanon Wedding")}</h3>
             <p class="muted" style="margin:0;line-height:1.5">${esc(s.lebanon_details || "")}</p>
@@ -739,6 +770,7 @@
               <div><label class="field-lbl">Couple Names</label><input id="set-couple" class="input" value="${esc(s.couple_names)}" /></div>
               <div><label class="field-lbl">Primary URL (used in QR Codes)</label><input id="set-url" class="input" value="${esc(s.primary_url)}" /></div>
               <div><label class="field-lbl">Lebanon Wedding Date (YYYY-MM-DD)</label><input id="set-leb-date" class="input" value="${esc(s.lebanon_date)}" /></div>
+              <div><label class="field-lbl">Lebanon Wedding Time (24h, e.g. 16:00)</label><input id="set-leb-time" type="time" class="input" value="${esc(s.lebanon_time || "16:00")}" /></div>
               <div><label class="field-lbl">Cleveland Reception Date</label><input id="set-cle-date" class="input" value="${esc(s.cleveland_date)}" /></div>
               <div><label class="field-lbl">WhatsApp RSVP Number (with country code)</label><input id="set-wa" class="input" placeholder="e.g. 12165551234" value="${esc(s.whatsapp_number)}" /></div>
               <div><label class="field-lbl">SMS RSVP Number</label><input id="set-sms" class="input" placeholder="e.g. +12165551234" value="${esc(s.sms_number)}" /></div>
@@ -795,7 +827,7 @@
         state.photoCount = res.photo_count || 0;
         state.user = res.user;
         document.getElementById("brand-title").textContent = state.settings.couple_names || "Micho & Gigi";
-        document.getElementById("brand-sub").textContent = `${state.settings.lebanon_date || "Aug 7, 2027"} • ${state.settings.lebanon_location || "Lebanon"}`;
+        document.getElementById("brand-sub").textContent = `${state.settings.lebanon_date || "Aug 7, 2027"} • ${formatTime12(state.settings.lebanon_time || "16:00")} • ${state.settings.lebanon_location || "Lebanon"}`;
 
         // Check if visited via /r/CODE QR link
         const m = window.location.pathname.match(/\/r\/([A-Za-z0-9]+)/);
@@ -1198,6 +1230,7 @@
             couple_names: document.getElementById("set-couple").value,
             primary_url: document.getElementById("set-url").value,
             lebanon_date: document.getElementById("set-leb-date").value,
+            lebanon_time: document.getElementById("set-leb-time").value,
             cleveland_date: document.getElementById("set-cle-date").value,
             whatsapp_number: document.getElementById("set-wa").value,
             sms_number: document.getElementById("set-sms").value,
