@@ -671,7 +671,21 @@
               <span class="small muted">${esc(s.lebanon_date || "August 7, 2027")} • ${esc(timeLabel)}</span>
             </div>
             <h3 style="margin:6px 0">${esc(s.lebanon_title || "Lebanon Wedding")}</h3>
-            <p class="muted" style="margin:0;line-height:1.5">${esc(s.lebanon_details || "")}</p>
+            ${(s.lebanon_ceremony_venue || s.lebanon_ceremony_address) ? `
+              <div style="margin:10px 0;padding:10px;border-radius:10px;background:var(--bg);border:1px solid var(--border)">
+                <div class="between"><strong class="small">⛪ Ceremony</strong>${s.lebanon_ceremony_time ? `<span class="small muted">${esc(formatTime12(s.lebanon_ceremony_time))}</span>` : ""}</div>
+                ${s.lebanon_ceremony_venue ? `<div class="small" style="margin-top:3px">${esc(s.lebanon_ceremony_venue)}</div>` : ""}
+                ${s.lebanon_ceremony_address ? `<div class="small muted">${esc(s.lebanon_ceremony_address)}</div>` : ""}
+              </div>
+            ` : ""}
+            ${(s.lebanon_reception_venue || s.lebanon_reception_address) ? `
+              <div style="margin:10px 0;padding:10px;border-radius:10px;background:var(--bg);border:1px solid var(--border)">
+                <div class="between"><strong class="small">🥂 Reception</strong>${s.lebanon_reception_time ? `<span class="small muted">${esc(formatTime12(s.lebanon_reception_time))}</span>` : ""}</div>
+                ${s.lebanon_reception_venue ? `<div class="small" style="margin-top:3px">${esc(s.lebanon_reception_venue)}</div>` : ""}
+                ${s.lebanon_reception_address ? `<div class="small muted">${esc(s.lebanon_reception_address)}</div>` : ""}
+              </div>
+            ` : ""}
+            <p class="muted" style="margin:6px 0 0;line-height:1.5">${esc(s.lebanon_details || "")}</p>
           </div>
           <div class="card">
             <div class="between" style="margin-bottom:6px">
@@ -679,7 +693,14 @@
               <span class="small muted">${esc(s.cleveland_date || "Date TBD")}${s.cleveland_time ? " • " + esc(formatTime12(s.cleveland_time)) : ""}</span>
             </div>
             <h3 style="margin:6px 0">${esc(s.cleveland_title || "Cleveland Reception")}</h3>
-            <p class="muted" style="margin:0;line-height:1.5">${esc(s.cleveland_details || "")}</p>
+            ${(s.cleveland_reception_venue || s.cleveland_reception_address) ? `
+              <div style="margin:10px 0;padding:10px;border-radius:10px;background:var(--bg);border:1px solid var(--border)">
+                <div class="between"><strong class="small">🥂 Reception</strong>${s.cleveland_time ? `<span class="small muted">${esc(formatTime12(s.cleveland_time))}</span>` : ""}</div>
+                ${s.cleveland_reception_venue ? `<div class="small" style="margin-top:3px">${esc(s.cleveland_reception_venue)}</div>` : ""}
+                ${s.cleveland_reception_address ? `<div class="small muted">${esc(s.cleveland_reception_address)}</div>` : ""}
+              </div>
+            ` : ""}
+            <p class="muted" style="margin:6px 0 0;line-height:1.5">${esc(s.cleveland_details || "")}</p>
           </div>
         </div>
       `;
@@ -724,7 +745,6 @@
                 <div class="between" style="margin-bottom:8px">
                   <strong class="small muted">Guest #${i + 1}</strong>
                   <div class="row">
-                    <label class="small muted"><input type="checkbox" id="rsvp-diet-${g.id}" ${g.dietary_restrictions ? "checked" : ""}/> Dietary</label>
                     <label class="small muted"><input type="checkbox" id="rsvp-child-${g.id}" ${g.child_under_8 ? "checked" : ""}/> Child &lt;8</label>
                     ${inv.guests.length > 1 ? `<button class="btn btn-sm btn-danger" onclick="removeRsvpGuest(${g.id}, '${esc((g.first_name + " " + g.last_name).trim() || ("Guest #" + (i+1)))}')">Remove</button>` : ""}
                   </div>
@@ -764,7 +784,7 @@
                   ` : ""}
                 </div>
                 <div style="margin-top:8px">
-                  <input class="input" id="rsvp-notes-${g.id}" placeholder="Dietary notes or message (optional)..." value="${esc(g.notes || "")}" />
+                  <input class="input" id="rsvp-notes-${g.id}" placeholder="Notes or message (optional)..." value="${esc(g.notes || "")}" />
                 </div>
               </div>
             `).join("")}
@@ -948,6 +968,14 @@
                   <label class="field-lbl">Invitation Address (Parent Level)</label>
                   <input class="input" ${canEdit ? "" : "disabled"} placeholder="Street, City, Country..." value="${esc(inv.address || "")}" onchange="saveInv(${inv.id}, {address: this.value})" />
                 </div>
+                <div>
+                  <label class="field-lbl">Invitation Phone Number (WhatsApp / SMS)</label>
+                  <input class="input" ${canEdit ? "" : "disabled"} placeholder="+1 / +961..." value="${esc(inv.phone || "")}" onchange="saveInv(${inv.id}, {phone: this.value})" />
+                </div>
+                <div>
+                  <label class="field-lbl">Invitation Email</label>
+                  <input class="input" ${canEdit ? "" : "disabled"} placeholder="name@example.com" value="${esc(inv.email || "")}" onchange="saveInv(${inv.id}, {email: this.value})" />
+                </div>
               </div>
 
               <div class="between" style="margin-bottom:10px">
@@ -992,8 +1020,6 @@
               <div class="field-grid">
                 <div><label class="field-lbl">First Name</label><input class="input" ${canEdit ? "" : "disabled"} value="${esc(g.first_name)}" onchange="saveGuest(${g.id}, {first_name: this.value})" /></div>
                 <div><label class="field-lbl">Last Name</label><input class="input" ${canEdit ? "" : "disabled"} value="${esc(g.last_name)}" onchange="saveGuest(${g.id}, {last_name: this.value})" /></div>
-                <div><label class="field-lbl">Phone Number (WhatsApp / SMS)</label><input class="input" ${canEdit ? "" : "disabled"} value="${esc(g.phone)}" onchange="saveGuest(${g.id}, {phone: this.value})" /></div>
-                <div><label class="field-lbl">Email</label><input class="input" ${canEdit ? "" : "disabled"} value="${esc(g.email)}" onchange="saveGuest(${g.id}, {email: this.value})" /></div>
               </div>
 
               <div class="grid-2" style="margin-top:10px">
@@ -1030,7 +1056,6 @@
 
               <div class="between" style="margin-top:10px">
                 <div class="row">
-                  <label class="btn btn-sm"><input type="checkbox" ${canEdit ? "" : "disabled"} ${g.dietary_restrictions ? "checked" : ""} onchange="saveGuest(${g.id}, {dietary_restrictions: this.checked})"/> Dietary Restrictions</label>
                   <label class="btn btn-sm"><input type="checkbox" ${canEdit ? "" : "disabled"} ${g.child_under_8 ? "checked" : ""} onchange="saveGuest(${g.id}, {child_under_8: this.checked})"/> Child Under 8</label>
                 </div>
                 ${canEdit ? `<button class="btn btn-sm btn-danger" onclick="deleteGuest(${g.id})">Remove Guest</button>` : ""}
@@ -1127,8 +1152,26 @@
                 </select>
               </div>
             </div>
-            <div style="margin-top:10px"><label class="field-lbl">Lebanon Event Details</label><textarea id="set-leb-det" class="input" rows="2">${esc(s.lebanon_details)}</textarea></div>
-            <div style="margin-top:10px"><label class="field-lbl">Cleveland Reception Details</label><textarea id="set-cle-det" class="input" rows="2">${esc(s.cleveland_details)}</textarea></div>
+            <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border)">
+              <strong class="small" style="color:var(--accent)">🇱🇧 Lebanon — Ceremony &amp; Reception Details</strong>
+              <div class="field-grid" style="margin-top:8px">
+                <div><label class="field-lbl">Ceremony Venue / Church</label><input id="set-leb-cv" class="input" placeholder="e.g. St. Maron Church" value="${esc(s.lebanon_ceremony_venue || "")}" /></div>
+                <div><label class="field-lbl">Ceremony Time</label><input id="set-leb-ct" type="time" class="input" value="${esc(s.lebanon_ceremony_time || s.lebanon_time || "16:00")}" /></div>
+                <div><label class="field-lbl">Ceremony Address / Location</label><input id="set-leb-ca" class="input" placeholder="Address or town in Lebanon" value="${esc(s.lebanon_ceremony_address || "")}" /></div>
+                <div><label class="field-lbl">Reception Venue</label><input id="set-leb-rv" class="input" placeholder="e.g. Venue name" value="${esc(s.lebanon_reception_venue || "")}" /></div>
+                <div><label class="field-lbl">Reception Time</label><input id="set-leb-rt" type="time" class="input" value="${esc(s.lebanon_reception_time || "")}" /></div>
+                <div><label class="field-lbl">Reception Address / Location</label><input id="set-leb-ra" class="input" placeholder="Address or town in Lebanon" value="${esc(s.lebanon_reception_address || "")}" /></div>
+              </div>
+              <div style="margin-top:8px"><label class="field-lbl">Lebanon Additional Notes (Dress code, hotels, etc.)</label><textarea id="set-leb-det" class="input" rows="2">${esc(s.lebanon_details)}</textarea></div>
+            </div>
+            <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border)">
+              <strong class="small" style="color:var(--accent2)">🇺🇸 Cleveland — Reception Details</strong>
+              <div class="field-grid" style="margin-top:8px">
+                <div><label class="field-lbl">Cleveland Reception Venue</label><input id="set-cle-rv" class="input" placeholder="e.g. Venue name" value="${esc(s.cleveland_reception_venue || "")}" /></div>
+                <div><label class="field-lbl">Cleveland Reception Address</label><input id="set-cle-ra" class="input" placeholder="Street, Cleveland, OH" value="${esc(s.cleveland_reception_address || "")}" /></div>
+              </div>
+              <div style="margin-top:8px"><label class="field-lbl">Cleveland Additional Notes</label><textarea id="set-cle-det" class="input" rows="2">${esc(s.cleveland_details)}</textarea></div>
+            </div>
             <div style="margin-top:10px"><label class="small"><input type="checkbox" id="set-auto-photo" ${s.auto_approve_photos === "1" ? "checked" : ""}/> Auto-approve guest photo/video uploads</label></div>
             <button class="btn btn-primary" style="margin-top:12px" onclick="saveSettings()">Save Settings</button>
           </div>
@@ -1403,6 +1446,10 @@
             <div><label class="field-lbl"># of Guests</label><input id="ni-cnt" type="number" min="1" max="50" value="2" class="input" /></div>
           </div>
           <div><label class="field-lbl">Address</label><input id="ni-addr" class="input" placeholder="Street, City, Country" /></div>
+          <div class="field-grid">
+            <div><label class="field-lbl">Phone Number</label><input id="ni-phone" class="input" placeholder="+1 / +961..." /></div>
+            <div><label class="field-lbl">Email</label><input id="ni-email" class="input" placeholder="name@example.com" /></div>
+          </div>
           <div class="row">
             <label class="btn btn-sm"><input type="checkbox" id="ni-leb" checked /> 🇱🇧 Lebanon</label>
             <label class="btn btn-sm"><input type="checkbox" id="ni-cle" /> 🇺🇸 Cleveland</label>
@@ -1425,6 +1472,8 @@
             family: document.getElementById("ni-fam").value,
             initial_guests: parseInt(document.getElementById("ni-cnt").value || "1", 10),
             address: document.getElementById("ni-addr").value,
+            phone: document.getElementById("ni-phone").value,
+            email: document.getElementById("ni-email").value,
             lebanon_invited: document.getElementById("ni-leb").checked,
             cleveland_invited: document.getElementById("ni-cle").checked,
           }),
@@ -1775,7 +1824,15 @@
             cleveland_time: document.getElementById("set-cle-time").value,
             whatsapp_number: document.getElementById("set-wa").value,
             sms_number: document.getElementById("set-sms").value,
+            lebanon_ceremony_venue: document.getElementById("set-leb-cv").value,
+            lebanon_ceremony_time: document.getElementById("set-leb-ct").value,
+            lebanon_ceremony_address: document.getElementById("set-leb-ca").value,
+            lebanon_reception_venue: document.getElementById("set-leb-rv").value,
+            lebanon_reception_time: document.getElementById("set-leb-rt").value,
+            lebanon_reception_address: document.getElementById("set-leb-ra").value,
             lebanon_details: document.getElementById("set-leb-det").value,
+            cleveland_reception_venue: document.getElementById("set-cle-rv").value,
+            cleveland_reception_address: document.getElementById("set-cle-ra").value,
             cleveland_details: document.getElementById("set-cle-det").value,
             auto_approve_photos: document.getElementById("set-auto-photo").checked ? "1" : "0",
             engagement_album_visibility: document.getElementById("set-eng-vis").value,
