@@ -864,7 +864,8 @@
             <div class="row">
               ${canEdit ? `<button class="btn btn-sm btn-primary" onclick="openAddInvModal()">+ Add Invitation</button>` : ""}
               ${canEdit ? `<button class="btn btn-sm" onclick="addFamilyPrompt()">+ Group</button>` : ""}
-              <a class="btn btn-sm" href="${API_BASE}api/export.csv" target="_blank">⬇️ CSV</a>
+              ${canEdit ? `<label class="btn btn-sm" style="cursor:pointer">⬆️ Import CSV<input type="file" accept=".csv,text/csv" style="display:none" onchange="importGuestCsv(this)" /></label>` : ""}
+              <a class="btn btn-sm" href="${API_BASE}api/export.csv" target="_blank">⬇️ Export CSV</a>
             </div>
           </div>
 
@@ -1313,6 +1314,24 @@
     async function deleteGuest(gid) {
       if (!confirm("Remove this guest?")) return;
       try { await api(`api/guests/${gid}`, { method: "DELETE" }); toast("Guest removed"); await loadInvitations(); } catch (e) { toast(e.message); }
+    }
+
+    async function importGuestCsv(input) {
+      const f = input?.files?.[0];
+      if (!f) return;
+      if (!confirm(`Import "${f.name}"? Existing invitations (matched by RSVP Code / ID / Name) will be updated and new rows will be added.`)) {
+        input.value = "";
+        return;
+      }
+      const fd = new FormData();
+      fd.append("file", f);
+      try {
+        toast("Importing CSV...");
+        const res = await api("api/import.csv", { method: "POST", body: fd });
+        toast(`✅ Imported: ${res.updated_invitations} updated, ${res.created_invitations} new (${res.synced_guests} guests)`);
+        await loadInvitations();
+      } catch (e) { toast(e.message); }
+      finally { input.value = ""; }
     }
 
     async function addFamilyPrompt() {
