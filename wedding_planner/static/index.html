@@ -123,20 +123,42 @@
     }
     .hero-content h1, .hero h1 { margin: 8px 0 6px; font-size: 32px; letter-spacing: -0.02em; }
     @media (max-width: 767px) {
-      .hero-banner { display: block !important; min-height: auto !important; padding-bottom: 18px !important; }
+      .hero-banner { display: block !important; min-height: auto !important; padding-bottom: 52px !important; }
       .hero-photo-layer {
-        position: relative !important; width: 100% !important; height: 310px !important;
+        position: relative !important; width: 100% !important; height: var(--hero-m-h, 340px) !important;
         transition: height 0.35s ease;
-        -webkit-mask-image: linear-gradient(to bottom, rgba(0,0,0,0.96) 0%, rgba(0,0,0,1) 12%, rgba(0,0,0,0.94) 62%, rgba(0,0,0,0) 100%) !important;
-        mask-image: linear-gradient(to bottom, rgba(0,0,0,0.96) 0%, rgba(0,0,0,1) 12%, rgba(0,0,0,0.94) 62%, rgba(0,0,0,0) 100%) !important;
+        -webkit-mask-image: var(--hero-m-mask) !important;
+        mask-image: var(--hero-m-mask) !important;
+      }
+      .hero-photo-layer video, .hero-photo-layer img {
+        object-fit: var(--hero-m-fit, cover) !important;
+        object-position: var(--hero-m-pos, 50% 35%) !important;
       }
       .hero-banner.expanded { min-height: auto !important; }
       .hero-banner.expanded .hero-photo-layer { height: 68vh !important; }
       .hero-banner.expanded .hero-photo-layer video { object-fit: contain !important; object-position: center center !important; }
       .hero-photo-vignette { display: none !important; }
-      .hero-controls { top: 12px !important; bottom: auto !important; left: 12px !important; }
-      .hero-content { width: 100% !important; margin-top: -42px !important; padding: 0 16px 8px !important; }
+      .hero-controls { top: auto !important; bottom: 12px !important; left: 12px !important; }
+      .hero-content { width: 100% !important; margin-top: -42px !important; padding: 0 16px 6px !important; }
     }
+    .hero-banner.mobile-sim {
+      max-width: 390px; margin-left: auto; margin-right: auto;
+      display: block !important; min-height: auto !important; padding-bottom: 52px !important;
+    }
+    .hero-banner.mobile-sim .hero-photo-layer {
+      position: relative !important; width: 100% !important; height: var(--hero-m-h, 340px) !important;
+      transition: height 0.35s ease;
+      -webkit-mask-image: var(--hero-m-mask) !important;
+      mask-image: var(--hero-m-mask) !important;
+    }
+    .hero-banner.mobile-sim .hero-photo-layer video, .hero-banner.mobile-sim .hero-photo-layer img {
+      object-fit: var(--hero-m-fit, cover) !important;
+      object-position: var(--hero-m-pos, 50% 35%) !important;
+    }
+    .hero-banner.mobile-sim.expanded .hero-photo-layer { height: 68vh !important; }
+    .hero-banner.mobile-sim .hero-photo-vignette { display: none !important; }
+    .hero-banner.mobile-sim .hero-controls { top: auto !important; bottom: 12px !important; left: 12px !important; }
+    .hero-banner.mobile-sim .hero-content { width: 100% !important; margin-top: -42px !important; padding: 0 16px 6px !important; }
     .eyebrow { font-size: 11px; text-transform: uppercase; letter-spacing: 0.2em; color: var(--accent); font-weight: 700; }
     .countdown { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; max-width: 400px; margin: 18px auto 20px; }
     .cd-box { background: var(--bg); border: 1px solid var(--border); border-radius: 12px; padding: 10px 6px; }
@@ -266,6 +288,7 @@
       heroMuted: true,
       heroExpanded: false,
       heroEditOpen: false,
+      heroEditDevice: "desktop",
       heroDraft: null,
       canViewEngagement: false,
       engagementVisibility: "helpers",
@@ -419,6 +442,11 @@
         posY: parseInt(d.hero_pos_y ?? s.hero_pos_y ?? "50", 10),
         fit: d.hero_fit ?? s.hero_fit ?? "cover",
         fade: parseInt(d.hero_fade ?? s.hero_fade ?? "48", 10),
+        mHeight: parseInt(d.hero_m_height ?? s.hero_m_height ?? "340", 10),
+        mPosX: parseInt(d.hero_m_pos_x ?? s.hero_m_pos_x ?? "50", 10),
+        mPosY: parseInt(d.hero_m_pos_y ?? s.hero_m_pos_y ?? "35", 10),
+        mFit: d.hero_m_fit ?? s.hero_m_fit ?? "cover",
+        mFade: parseInt(d.hero_m_fade ?? s.hero_m_fade ?? "62", 10),
       };
     }
 
@@ -452,7 +480,9 @@
 
       const fMid = Math.min(96, hc.fade + 28);
       const maskCss = `linear-gradient(to right, rgba(0,0,0,0.92) 0%, rgba(0,0,0,1) 8%, rgba(0,0,0,0.95) ${hc.fade}%, rgba(0,0,0,0.38) ${fMid}%, rgba(0,0,0,0) 100%)`;
+      const mMaskCss = `linear-gradient(to bottom, rgba(0,0,0,0.96) 0%, rgba(0,0,0,1) 10%, rgba(0,0,0,0.94) ${hc.mFade}%, rgba(0,0,0,0) 100%)`;
       const vigCss = `linear-gradient(to right, rgba(18,24,38,0.42) 0%, rgba(18,24,38,0) 10%, rgba(18,24,38,0) ${Math.max(15, hc.fade - 18)}%, rgba(18,24,38,0.62) ${Math.max(30, hc.fade + 2)}%, rgba(18,24,38,0.98) ${Math.min(76, hc.fade + 14)}%, rgba(18,24,38,1) ${Math.min(86, hc.fade + 22)}%), linear-gradient(to bottom, rgba(18,24,38,0.52) 0%, rgba(18,24,38,0) 18%, rgba(18,24,38,0) 80%, rgba(18,24,38,0.65) 100%)`;
+      const mobileVars = `--hero-m-h:${hc.mHeight}px;--hero-m-fit:${hc.mFit};--hero-m-pos:${hc.mPosX}% ${hc.mPosY}%;--hero-m-mask:${mMaskCss};`;
 
       const heroInner = `
         <div class="eyebrow">Together With Their Families</div>
@@ -471,21 +501,24 @@
         </div>
       `;
 
+      const isMobEdit = state.heroEditOpen && state.heroEditDevice === "mobile";
       const adminTuner = (perms().is_admin && state.heroEditOpen) ? `
         <section class="card" style="border-color:rgba(212,175,55,0.5)">
           <div class="between" style="margin-bottom:10px">
             <div>
-              <strong>🎨 Live Hero Media &amp; Framing Fine-Tune (Admin Preview)</strong>
-              <div class="small muted">Changes preview live below — guests won't see them until you click Save.</div>
+              <strong>🎨 Live Hero Fine-Tune (Desktop &amp; Mobile Separate)</strong>
+              <div class="small muted">Switch between Desktop and Mobile below — both save independently!</div>
             </div>
             <div class="row">
+              <button class="btn btn-sm ${state.heroEditDevice === "desktop" ? "btn-blue" : ""}" onclick="state.heroEditDevice='desktop';renderPage()">💻 Desktop</button>
+              <button class="btn btn-sm ${state.heroEditDevice === "mobile" ? "btn-blue" : ""}" onclick="state.heroEditDevice='mobile';renderPage()">📱 Mobile</button>
               <button class="btn btn-sm btn-primary" onclick="saveHeroDraft()">💾 Save Live</button>
               <button class="btn btn-sm" onclick="state.heroDraft=null;state.heroEditOpen=false;renderPage()">Cancel</button>
             </div>
           </div>
           <div class="grid-3">
             <div>
-              <label class="field-lbl">Hero Media Mode</label>
+              <label class="field-lbl">Hero Media Mode (Shared)</label>
               <select class="input" onchange="updateHeroDraft('hero_media_mode', this.value, true)">
                 <option value="video" ${hc.mode === "video" ? "selected" : ""}>🎬 Proposal Video (Loop)</option>
                 <option value="cycle" ${hc.mode === "cycle" ? "selected" : ""}>🔁 Auto-Cycle All Videos</option>
@@ -499,33 +532,59 @@
                 ${allFeat.map(m => `<option value="${m.id}" ${hc.mediaId === String(m.id) ? "selected" : ""}>${m.media_type === "video" ? "🎬" : "🖼️"} ${esc(m.caption || m.original_name)}</option>`).join("")}
               </select>
             </div>
-            <div>
-              <label class="field-lbl">Fit Mode</label>
-              <select class="input" onchange="updateHeroDraft('hero_fit', this.value, false)">
-                <option value="cover" ${hc.fit === "cover" ? "selected" : ""}>Fill / Cover</option>
-                <option value="contain" ${hc.fit === "contain" ? "selected" : ""}>Full Frame (No Crop)</option>
-              </select>
-            </div>
-            <div>
-              <label class="field-lbl">Banner Height: <strong id="ht-h">${hc.height}</strong>px</label>
-              <input type="range" min="320" max="620" value="${hc.height}" style="width:100%" oninput="updateHeroDraft('hero_height', this.value, false)" />
-            </div>
-            <div>
-              <label class="field-lbl">Media Width: <strong id="ht-w">${hc.width}</strong>%</label>
-              <input type="range" min="42" max="82" value="${hc.width}" style="width:100%" oninput="updateHeroDraft('hero_width', this.value, false)" />
-            </div>
-            <div>
-              <label class="field-lbl">Soft Edge Fade: <strong id="ht-f">${hc.fade}</strong>%</label>
-              <input type="range" min="20" max="75" value="${hc.fade}" style="width:100%" oninput="updateHeroDraft('hero_fade', this.value, false)" />
-            </div>
-            <div>
-              <label class="field-lbl">Vertical Crop (posY): <strong id="ht-y">${hc.posY}</strong>%</label>
-              <input type="range" min="0" max="100" value="${hc.posY}" style="width:100%" oninput="updateHeroDraft('hero_pos_y', this.value, false)" />
-            </div>
-            <div>
-              <label class="field-lbl">Horizontal Shift (posX): <strong id="ht-x">${hc.posX}</strong>%</label>
-              <input type="range" min="0" max="100" value="${hc.posX}" style="width:100%" oninput="updateHeroDraft('hero_pos_x', this.value, false)" />
-            </div>
+            ${state.heroEditDevice === "desktop" ? `
+              <div>
+                <label class="field-lbl">Desktop Fit Mode</label>
+                <select class="input" onchange="updateHeroDraft('hero_fit', this.value, false)">
+                  <option value="cover" ${hc.fit === "cover" ? "selected" : ""}>Fill / Cover</option>
+                  <option value="contain" ${hc.fit === "contain" ? "selected" : ""}>Full Frame (No Crop)</option>
+                </select>
+              </div>
+              <div>
+                <label class="field-lbl">Desktop Banner Height: <strong id="ht-h">${hc.height}</strong>px</label>
+                <input type="range" min="320" max="620" value="${hc.height}" style="width:100%" oninput="updateHeroDraft('hero_height', this.value, false)" />
+              </div>
+              <div>
+                <label class="field-lbl">Desktop Media Width: <strong id="ht-w">${hc.width}</strong>%</label>
+                <input type="range" min="42" max="82" value="${hc.width}" style="width:100%" oninput="updateHeroDraft('hero_width', this.value, false)" />
+              </div>
+              <div>
+                <label class="field-lbl">Desktop Right Fade: <strong id="ht-f">${hc.fade}</strong>%</label>
+                <input type="range" min="20" max="75" value="${hc.fade}" style="width:100%" oninput="updateHeroDraft('hero_fade', this.value, false)" />
+              </div>
+              <div>
+                <label class="field-lbl">Desktop Vertical Crop (posY): <strong id="ht-y">${hc.posY}</strong>%</label>
+                <input type="range" min="0" max="100" value="${hc.posY}" style="width:100%" oninput="updateHeroDraft('hero_pos_y', this.value, false)" />
+              </div>
+              <div>
+                <label class="field-lbl">Desktop Horizontal Shift (posX): <strong id="ht-x">${hc.posX}</strong>%</label>
+                <input type="range" min="0" max="100" value="${hc.posX}" style="width:100%" oninput="updateHeroDraft('hero_pos_x', this.value, false)" />
+              </div>
+            ` : `
+              <div>
+                <label class="field-lbl">Mobile Fit Mode</label>
+                <select class="input" onchange="updateHeroDraft('hero_m_fit', this.value, false)">
+                  <option value="cover" ${hc.mFit === "cover" ? "selected" : ""}>Fill / Cover</option>
+                  <option value="contain" ${hc.mFit === "contain" ? "selected" : ""}>Full Frame (No Crop)</option>
+                </select>
+              </div>
+              <div>
+                <label class="field-lbl">Mobile Video Height: <strong id="ht-mh">${hc.mHeight}</strong>px</label>
+                <input type="range" min="200" max="520" value="${hc.mHeight}" style="width:100%" oninput="updateHeroDraft('hero_m_height', this.value, false)" />
+              </div>
+              <div>
+                <label class="field-lbl">Mobile Bottom Fade: <strong id="ht-mf">${hc.mFade}</strong>%</label>
+                <input type="range" min="25" max="85" value="${hc.mFade}" style="width:100%" oninput="updateHeroDraft('hero_m_fade', this.value, false)" />
+              </div>
+              <div>
+                <label class="field-lbl">Mobile Vertical Crop (posY): <strong id="ht-my">${hc.mPosY}</strong>%</label>
+                <input type="range" min="0" max="100" value="${hc.mPosY}" style="width:100%" oninput="updateHeroDraft('hero_m_pos_y', this.value, false)" />
+              </div>
+              <div>
+                <label class="field-lbl">Mobile Horizontal Shift (posX): <strong id="ht-mx">${hc.mPosX}</strong>%</label>
+                <input type="range" min="0" max="100" value="${hc.mPosX}" style="width:100%" oninput="updateHeroDraft('hero_m_pos_x', this.value, false)" />
+              </div>
+            `}
           </div>
         </section>
       ` : "";
@@ -533,7 +592,7 @@
       return `
         ${adminTuner}
         ${heroMedia ? `
-          <section id="hero-banner-el" class="card hero-banner ${state.heroExpanded ? "expanded" : ""}" style="min-height:${hc.height}px">
+          <section id="hero-banner-el" class="card hero-banner ${state.heroExpanded ? "expanded" : ""} ${isMobEdit ? "mobile-sim" : ""}" style="min-height:${hc.height}px;${mobileVars}">
             <div id="hero-layer-el" class="hero-photo-layer" style="width:${hc.width}%;-webkit-mask-image:${maskCss};mask-image:${maskCss};">
               ${heroMedia.media_type === "video"
                 ? `<video id="hero-video-el" src="${API_BASE}${esc(heroMedia.url)}" autoplay ${state.heroMuted ? "muted" : ""} ${hc.mode === "cycle" && featVideos.length > 1 ? "" : "loop"} playsinline ${hc.mode === "cycle" && featVideos.length > 1 ? 'onended="nextHeroVideo()"' : ""} style="object-fit:${hc.fit};object-position:${hc.posX}% ${hc.posY}%"></video>`
@@ -1371,6 +1430,7 @@
       state.heroEditOpen = !state.heroEditOpen;
       if (state.heroEditOpen && !state.heroDraft) {
         const hc = getHeroConfig();
+        state.heroEditDevice = window.innerWidth < 768 ? "mobile" : "desktop";
         state.heroDraft = {
           hero_media_mode: hc.mode,
           hero_media_id: hc.mediaId,
@@ -1380,6 +1440,11 @@
           hero_pos_y: String(hc.posY),
           hero_fit: hc.fit,
           hero_fade: String(hc.fade),
+          hero_m_height: String(hc.mHeight),
+          hero_m_pos_x: String(hc.mPosX),
+          hero_m_pos_y: String(hc.mPosY),
+          hero_m_fit: hc.mFit,
+          hero_m_fade: String(hc.mFade),
         };
       }
       renderPage();
@@ -1392,11 +1457,18 @@
       const hc = getHeroConfig();
       const setTxt = (id, t) => { const e = document.getElementById(id); if (e) e.textContent = t; };
       setTxt("ht-h", hc.height); setTxt("ht-w", hc.width); setTxt("ht-f", hc.fade); setTxt("ht-y", hc.posY); setTxt("ht-x", hc.posX);
+      setTxt("ht-mh", hc.mHeight); setTxt("ht-mf", hc.mFade); setTxt("ht-my", hc.mPosY); setTxt("ht-mx", hc.mPosX);
       const banner = document.getElementById("hero-banner-el");
       const layer = document.getElementById("hero-layer-el");
       const vig = document.getElementById("hero-vig-el");
       const mediaEl = document.getElementById("hero-video-el") || document.getElementById("hero-img-el");
-      if (banner) banner.style.minHeight = `${hc.height}px`;
+      if (banner) {
+        banner.style.minHeight = `${hc.height}px`;
+        banner.style.setProperty("--hero-m-h", `${hc.mHeight}px`);
+        banner.style.setProperty("--hero-m-fit", hc.mFit);
+        banner.style.setProperty("--hero-m-pos", `${hc.mPosX}% ${hc.mPosY}%`);
+        banner.style.setProperty("--hero-m-mask", `linear-gradient(to bottom, rgba(0,0,0,0.96) 0%, rgba(0,0,0,1) 10%, rgba(0,0,0,0.94) ${hc.mFade}%, rgba(0,0,0,0) 100%)`);
+      }
       if (layer) {
         layer.style.width = `${hc.width}%`;
         const fMid = Math.min(96, hc.fade + 28);
