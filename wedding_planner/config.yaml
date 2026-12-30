@@ -1,7 +1,7 @@
 name: "Wedding Guest List"
-version: "1.0.0"
+version: "2.0.0"
 slug: "wedding_planner"
-description: "Manage wedding invitations with collapsible guest accordions, automatic guest counts, contact details, follow-ups, and CSV export."
+description: "Manage wedding invitations with nested guest accordions, automatic guest counts, dietary/child/table tracking, standalone login, remote tunnel, and audit history."
 url: "https://github.com/sahlanim1-afk/ha-wedding-planner"
 arch:
   - amd64
@@ -17,6 +17,18 @@ homeassistant_api: false
 ports:
   8131/tcp: 8131
 ports_description:
-  8131/tcp: "Standalone Web UI / PWA"
-options: {}
-schema: {}
+  8131/tcp: "Standalone Web UI / Remote Access"
+options:
+  enable_remote_tunnel: true
+  cloudflare_tunnel_token: ""
+  users:
+    - username: "Dib"
+      password: "Wedding2026!"
+      role: "editor"
+schema:
+  enable_remote_tunnel: bool
+  cloudflare_tunnel_token: password?
+  users:
+    - username: str
+      password: password
+      role: list(admin|editor)?
