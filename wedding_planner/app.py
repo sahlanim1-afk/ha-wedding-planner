@@ -1765,3 +1765,184 @@ async def export_csv(user: dict = Depends(require_perm("can_view_guests"))):
         media_type="text/csv",
         headers={"Content-Disposition": "attachment; filename=wedding_guest_list_v3.csv"},
     )
+
+
+def _truthy(val: object, default: bool = False) -> bool:
+    s = str(val or "").strip().lower()
+    if not s:
+        return default
+    return s in ("1", "true", "yes", "y", "x")
+
+
+@app.post("/api/import.csv")
+async def import_csv(file: UploadFile = File(...), user: dict = Depends(require_perm("can_edit_guests"))):
+    raw = await file.read()
+    try:
+        text = raw.decode("utf-8-sig")
+    except Exception:
+        text = raw.decode("latin-1", errors="ignore")
+
+    reader = csv.DictReader(io.StringIO(text))
+    if not reader.fieldnames:
+        raise HTTPException(status_code=400, detail="CSV file is empty or missing header row")
+
+    # Group rows into invitations
+    grouped: list[tuple[str, list[dict]]] = []
+    idx_map: dict[str, int] = {}
+    for row in reader:
+        norm = {str(k or "").strip().lower(): (v or "").strip() for k, v in row.items()}
+        inv_name = norm.get("name on invitation") or norm.get("invitation_name") or norm.get("invitation") or ""
+        if not inv_name:
+            continue
+        code = (norm.get("rsvp code") or norm.get("rsvp_code") or "").upper()
+        inv_id_str = norm.get("invitation id") or norm.get("invitation_id") or ""
+        fam = norm.get("family") or "Friends"
+        key = f"code:{code}" if code else (f"id:{inv_id_str}" if inv_id_str.isdigit() else f"name:{inv_name.lower()}|{fam.lower()}")
+        if key not in idx_map:
+            idx_map[key] = len(grouped)
+            grouped.append((key, []))
+        grouped[idx_map[key]][1].append(norm)
+
+    if not grouped:
+        raise HTTPException(status_code=400, detail="No valid rows found (requires 'Name on Invitation' column)")
+
+    conn = get_db()
+    cur = conn.cursor()
+    now_iso = datetime.utcnow().isoformat()
+    created_invs = 0
+    updated_invs = 0
+    synced_guests = 0
+
+    for _, rows in grouped:
+        first = rows[0]
+        inv_name = first.get("name on invitation") or first.get("invitation_name") or first.get("invitation")
+        fam = first.get("family") or "Friends"
+        if not family_allowed(user, fam):
+            continue
+        addr = first.get("invitation address") or first.get("address") or ""
+        code = (first.get("rsvp code") or first.get("rsvp_code") or "").upper()
+        inv_id_str = first.get("invitation id") or first.get("invitation_id") or ""
+
+        any_leb = any(_truthy(r.get("lebanon invited"), True) for r in rows)
+        any_cle = any(_truthy(r.get("cleveland invited"), False) for r in rows)
+
+        existing = None
+        if code:
+            existing = cur.execute("SELECT * FROM invitations WHERE upper(rsvp_code) = ?", (code,)).fetchone()
+        if not existing and inv_id_str.isdigit():
+            existing = cur.execute("SELECT * FROM invitations WHERE id = ?", (int(inv_id_str),)).fetchone()
+        if not existing:
+            existing = cur.execute(
+                "SELECT * FROM invitations WHERE lower(invitation_name) = lower(?) AND lower(family) = lower(?)",
+                (inv_name, fam),
+            ).fetchone()
+
+        cur.execute("INSERT OR IGNORE INTO families (name) VALUES (?)", (fam,))
+
+        if existing:
+            inv_id = existing["id"]
+            cur.execute(
+                """
+                UPDATE invitations
+                SET invitation_name=?, family=?, address=?, lebanon_invited=?, cleveland_invited=?
+                WHERE id=?
+                """,
+                (inv_name, fam, addr or existing["address"], 1 if any_leb else 0, 1 if any_cle else 0, inv_id),
+            )
+            updated_invs += 1
+        else:
+            new_code = code if (code and not cur.execute("SELECT 1 FROM invitations WHERE rsvp_code = ?", (code,)).fetchone()) else generate_rsvp_code(conn)
+            cur.execute(
+                """
+                INSERT INTO invitations (
+                    invitation_name, family, address, to_confirm, notes, rsvp_code,
+                    lebanon_invited, cleveland_invited, created_at
+                ) VALUES (?, ?, ?, 0, '', ?, ?, ?, ?)
+                """,
+                (inv_name, fam, addr, new_code, 1 if any_leb else 0, 1 if any_cle else 0, now_iso),
+            )
+            inv_id = cur.lastrowid
+            created_invs += 1
+
+        existing_guests = cur.execute(
+            "SELECT * FROM guests WHERE invitation_id = ? ORDER BY sort_order ASC, id ASC", (inv_id,)
+        ).fetchall()
+
+        for idx, r in enumerate(rows):
+            fn = r.get("first name") or r.get("first_name") or ""
+            ln = r.get("last name") or r.get("last_name") or ""
+            if not fn and not ln:
+                fn, ln = build_placeholder_name(inv_name, fam, idx + 1)
+            phone = r.get("phone number") or r.get("phone") or ""
+            email = r.get("email") or ""
+            leb_inv = 1 if _truthy(r.get("lebanon invited"), True) else 0
+            leb_rsvp = (r.get("lebanon rsvp") or "pending").lower()
+            if leb_rsvp not in VALID_RSVP:
+                leb_rsvp = "pending"
+            leb_tbl = r.get("lebanon table #") or r.get("table #") or ""
+            cle_inv = 1 if _truthy(r.get("cleveland invited"), False) else 0
+            cle_rsvp = (r.get("cleveland rsvp") or "pending").lower()
+            if cle_rsvp not in VALID_RSVP:
+                cle_rsvp = "pending"
+            cle_tbl = r.get("cleveland table #") or ""
+            diet = 1 if _truthy(r.get("dietary restrictions"), False) else 0
+            child = 1 if _truthy(r.get("child under 8"), False) else 0
+            notes = r.get("notes") or ""
+            fu = r.get("follow-up") or r.get("follow_up") or ""
+
+            if idx < len(existing_guests):
+                gid = existing_guests[idx]["id"]
+                cur.execute(
+                    """
+                    UPDATE guests
+                    SET first_name=?, last_name=?, phone=?, email=?, notes=?, follow_up=?, needs_followup=?,
+                        dietary_restrictions=?, child_under_8=?, table_number=?,
+                        lebanon_invited=?, lebanon_rsvp=?, lebanon_table=?,
+                        cleveland_invited=?, cleveland_rsvp=?, cleveland_table=?
+                    WHERE id=?
+                    """,
+                    (
+                        fn, ln, phone, email, notes, fu, 1 if fu else 0,
+                        diet, child, leb_tbl,
+                        leb_inv, leb_rsvp, leb_tbl,
+                        cle_inv, cle_rsvp, cle_tbl,
+                        gid,
+                    ),
+                )
+            else:
+                cur.execute(
+                    """
+                    INSERT INTO guests (
+                        invitation_id, first_name, last_name, phone, address, email, notes,
+                        follow_up, needs_followup, dietary_restrictions, child_under_8, table_number,
+                        lebanon_invited, lebanon_rsvp, lebanon_table,
+                        cleveland_invited, cleveland_rsvp, cleveland_table,
+                        sort_order, created_at
+                    ) VALUES (?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        inv_id, fn, ln, phone, email, notes, fu, 1 if fu else 0,
+                        diet, child, leb_tbl,
+                        leb_inv, leb_rsvp, leb_tbl,
+                        cle_inv, cle_rsvp, cle_tbl,
+                        idx + 1, now_iso,
+                    ),
+                )
+            synced_guests += 1
+
+    log_change(
+        conn,
+        user["display_name"],
+        "import",
+        "csv",
+        "bulk",
+        f"Imported CSV: {updated_invs} updated, {created_invs} created ({synced_guests} guests synced)",
+    )
+    conn.commit()
+    conn.close()
+    return {
+        "ok": True,
+        "updated_invitations": updated_invs,
+        "created_invitations": created_invs,
+        "synced_guests": synced_guests,
+    }
