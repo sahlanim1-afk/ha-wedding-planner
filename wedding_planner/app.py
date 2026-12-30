@@ -41,6 +41,7 @@ DEFAULT_SETTINGS = {
     "lebanon_details": "Ceremony & evening celebration in Lebanon starting at 4:00 PM. Venue, hotel blocks, and travel tips will be posted here soon.",
     "cleveland_title": "Cleveland Reception",
     "cleveland_date": "Date TBD (Post-Lebanon)",
+    "cleveland_time": "",
     "cleveland_location": "Cleveland, Ohio",
     "cleveland_details": "Stateside celebration & reception in Cleveland, Ohio for family and friends.",
     "whatsapp_number": "",
@@ -733,6 +734,7 @@ async def public_rsvp_lookup(code: Optional[str] = None, q: Optional[str] = None
 async def public_rsvp_submit(payload: dict):
     code = str(payload.get("rsvp_code", "")).strip().upper()
     guest_updates = payload.get("guests") or []
+    remove_ids = payload.get("remove_guest_ids") or []
     if not code or not isinstance(guest_updates, list):
         raise HTTPException(status_code=400, detail="Valid RSVP code and guest responses required")
 
@@ -742,9 +744,28 @@ async def public_rsvp_submit(payload: dict):
         conn.close()
         raise HTTPException(status_code=404, detail="Invalid RSVP code")
 
+    removed_names = []
+    if isinstance(remove_ids, list) and remove_ids:
+        existing_rows = conn.execute(
+            "SELECT id, first_name, last_name FROM guests WHERE invitation_id = ?", (inv["id"],)
+        ).fetchall()
+        existing_ids = {r["id"] for r in existing_rows}
+        to_remove = [int(x) for x in remove_ids if int(x) in existing_ids]
+        # Keep at least 1 guest on the invitation
+        if len(existing_ids) - len(set(to_remove)) < 1:
+            conn.close()
+            raise HTTPException(status_code=400, detail="At least one guest must remain on the invitation (mark Declined instead).")
+        for rid in set(to_remove):
+            r = next(x for x in existing_rows if x["id"] == rid)
+            nm = f"{r['first_name']} {r['last_name']}".strip() or f"Guest #{rid}"
+            removed_names.append(nm)
+            conn.execute("DELETE FROM guests WHERE id = ? AND invitation_id = ?", (rid, inv["id"]))
+
     updated_summaries = []
     for gu in guest_updates:
         gid = int(gu.get("id") or 0)
+        if gid in set(int(x) for x in remove_ids if str(x).isdigit()):
+            continue
         row = conn.execute(
             "SELECT * FROM guests WHERE id = ? AND invitation_id = ?", (gid, inv["id"])
         ).fetchone()
@@ -771,6 +792,9 @@ async def public_rsvp_submit(payload: dict):
         name = f"{row['first_name']} {row['last_name']}".strip()
         updated_summaries.append(f"{name}: LB={leb_rsvp}, CLE={cle_rsvp}")
 
+    if removed_names:
+        updated_summaries.append("Removed guests: " + ", ".join(removed_names))
+
     if updated_summaries:
         log_change(
             conn,
@@ -783,7 +807,7 @@ async def public_rsvp_submit(payload: dict):
         )
     conn.commit()
     conn.close()
-    return {"ok": True, "updated": len(updated_summaries)}
+    return {"ok": True, "updated": len(updated_summaries), "removed": len(removed_names)}
 
 
 # ---------- Public & Moderated Photo/Video Sharing ----------
