@@ -38,11 +38,19 @@ DEFAULT_SETTINGS = {
     "lebanon_date": "2027-08-07",
     "lebanon_time": "16:00",
     "lebanon_location": "Lebanon",
+    "lebanon_ceremony_venue": "",
+    "lebanon_ceremony_address": "",
+    "lebanon_ceremony_time": "16:00",
+    "lebanon_reception_venue": "",
+    "lebanon_reception_address": "",
+    "lebanon_reception_time": "",
     "lebanon_details": "Ceremony & evening celebration in Lebanon starting at 4:00 PM. Venue, hotel blocks, and travel tips will be posted here soon.",
     "cleveland_title": "Cleveland Reception",
     "cleveland_date": "Date TBD (Post-Lebanon)",
     "cleveland_time": "",
     "cleveland_location": "Cleveland, Ohio",
+    "cleveland_reception_venue": "",
+    "cleveland_reception_address": "",
     "cleveland_details": "Stateside celebration & reception in Cleveland, Ohio for family and friends.",
     "whatsapp_number": "",
     "sms_number": "",
@@ -241,9 +249,22 @@ def init_db() -> None:
 
     # Non-destructive migrations from v1/v2 -> v3
     ensure_column(conn, "invitations", "address", "TEXT NOT NULL DEFAULT ''")
+    ensure_column(conn, "invitations", "phone", "TEXT NOT NULL DEFAULT ''")
+    ensure_column(conn, "invitations", "email", "TEXT NOT NULL DEFAULT ''")
     ensure_column(conn, "invitations", "rsvp_code", "TEXT NOT NULL DEFAULT ''")
     ensure_column(conn, "invitations", "lebanon_invited", "INTEGER NOT NULL DEFAULT 1")
     ensure_column(conn, "invitations", "cleveland_invited", "INTEGER NOT NULL DEFAULT 0")
+
+    # Backfill invitation-level phone & email from first guest that has them
+    for inv_r in cur.execute("SELECT id, phone, email FROM invitations").fetchall():
+        if not (inv_r["phone"] or "").strip():
+            gp = cur.execute("SELECT phone FROM guests WHERE invitation_id = ? AND phone != '' ORDER BY sort_order ASC, id ASC LIMIT 1", (inv_r["id"],)).fetchone()
+            if gp:
+                cur.execute("UPDATE invitations SET phone = ? WHERE id = ?", (gp["phone"], inv_r["id"]))
+        if not (inv_r["email"] or "").strip():
+            ge = cur.execute("SELECT email FROM guests WHERE invitation_id = ? AND email != '' ORDER BY sort_order ASC, id ASC LIMIT 1", (inv_r["id"],)).fetchone()
+            if ge:
+                cur.execute("UPDATE invitations SET email = ? WHERE id = ?", (ge["email"], inv_r["id"]))
 
     ensure_column(conn, "guests", "dietary_restrictions", "INTEGER NOT NULL DEFAULT 0")
     ensure_column(conn, "guests", "child_under_8", "INTEGER NOT NULL DEFAULT 0")
@@ -690,6 +711,11 @@ async def public_rsvp_lookup(code: Optional[str] = None, q: Optional[str] = None
     elif q_clean:
         q_digits = normalize_phone(q_clean)
         if len(q_digits) >= 7:
+            for ir in conn.execute("SELECT * FROM invitations WHERE phone != ''").fetchall():
+                if normalize_phone(ir["phone"]).endswith(q_digits[-7:]):
+                    inv = ir
+                    break
+        if not inv and len(q_digits) >= 7:
             for g in conn.execute("SELECT invitation_id, phone FROM guests WHERE phone != ''").fetchall():
                 if normalize_phone(g["phone"]).endswith(q_digits[-7:]):
                     inv = conn.execute("SELECT * FROM invitations WHERE id = ?", (g["invitation_id"],)).fetchone()
@@ -1142,6 +1168,8 @@ async def list_invitations(
                     inv["invitation_name"],
                     inv["family"],
                     inv["address"],
+                    inv.get("phone", ""),
+                    inv.get("email", ""),
                     inv["notes"],
                     inv["rsvp_code"],
                     *[
@@ -1171,6 +1199,8 @@ async def create_invitation(payload: dict, user: dict = Depends(require_perm("ca
     if not family_allowed(user, family):
         raise HTTPException(status_code=403, detail=f"Your group cannot add invitations to '{family}'")
     address = str(payload.get("address") or "").strip()
+    phone = str(payload.get("phone") or "").strip()
+    email = str(payload.get("email") or "").strip()
     to_confirm = 1 if payload.get("to_confirm") else 0
     notes = str(payload.get("notes") or "").strip()
     leb_inv = 1 if payload.get("lebanon_invited", True) else 0
@@ -1185,11 +1215,11 @@ async def create_invitation(payload: dict, user: dict = Depends(require_perm("ca
     cur.execute(
         """
         INSERT INTO invitations (
-            invitation_name, family, address, to_confirm, notes, rsvp_code,
+            invitation_name, family, address, phone, email, to_confirm, notes, rsvp_code,
             lebanon_invited, cleveland_invited, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
-        (inv_name, family, address, to_confirm, notes, code, leb_inv, cle_inv, now_iso),
+        (inv_name, family, address, phone, email, to_confirm, notes, code, leb_inv, cle_inv, now_iso),
     )
     inv_id = cur.lastrowid
 
@@ -1233,6 +1263,8 @@ async def update_invitation(inv_id: int, payload: dict, user: dict = Depends(req
         conn.close()
         raise HTTPException(status_code=403, detail=f"Not permitted to move to '{new_fam}'")
     new_addr = str(payload.get("address", old["address"]) or "").strip()
+    new_phone = str(payload.get("phone", old.get("phone", "")) or "").strip()
+    new_email = str(payload.get("email", old.get("email", "")) or "").strip()
     new_conf = 1 if payload.get("to_confirm", old["to_confirm"]) else 0
     new_notes = str(payload.get("notes", old["notes"]) or "").strip()
     new_leb = 1 if payload.get("lebanon_invited", old["lebanon_invited"]) else 0
@@ -1242,10 +1274,10 @@ async def update_invitation(inv_id: int, payload: dict, user: dict = Depends(req
     conn.execute(
         """
         UPDATE invitations
-        SET invitation_name=?, family=?, address=?, to_confirm=?, notes=?, lebanon_invited=?, cleveland_invited=?
+        SET invitation_name=?, family=?, address=?, phone=?, email=?, to_confirm=?, notes=?, lebanon_invited=?, cleveland_invited=?
         WHERE id=?
         """,
-        (new_name, new_fam, new_addr, new_conf, new_notes, new_leb, new_cle, inv_id),
+        (new_name, new_fam, new_addr, new_phone, new_email, new_conf, new_notes, new_leb, new_cle, inv_id),
     )
 
     # Sync newly enabled event to child guests so they inherit the invite
@@ -1259,6 +1291,8 @@ async def update_invitation(inv_id: int, payload: dict, user: dict = Depends(req
         ("invitation_name", old["invitation_name"], new_name),
         ("family", old["family"], new_fam),
         ("address", old["address"], new_addr),
+        ("phone", old.get("phone", ""), new_phone),
+        ("email", old.get("email", ""), new_email),
         ("lebanon_invited", old["lebanon_invited"], new_leb),
         ("cleveland_invited", old["cleveland_invited"], new_cle),
         ("notes", old["notes"], new_notes),
@@ -1725,7 +1759,8 @@ async def export_csv(user: dict = Depends(require_perm("can_view_guests"))):
     conn = get_db()
     rows = conn.execute(
         """
-        SELECT i.id AS inv_id, i.family, i.invitation_name, i.address AS inv_address, i.rsvp_code,
+        SELECT i.id AS inv_id, i.family, i.invitation_name, i.address AS inv_address,
+               i.phone AS inv_phone, i.email AS inv_email, i.rsvp_code,
                i.lebanon_invited AS inv_leb, i.cleveland_invited AS inv_cle, i.notes AS inv_notes,
                g.first_name, g.last_name, g.phone, g.email,
                g.lebanon_invited, g.lebanon_rsvp, g.lebanon_table,
@@ -1755,7 +1790,7 @@ async def export_csv(user: dict = Depends(require_perm("can_view_guests"))):
         w.writerow(
             [
                 r["inv_id"], r["rsvp_code"], r["family"], r["invitation_name"], r["inv_address"] or "",
-                r["first_name"] or "", r["last_name"] or "", r["phone"] or "", r["email"] or "",
+                r["first_name"] or "", r["last_name"] or "", r["inv_phone"] or r["phone"] or "", r["inv_email"] or r["email"] or "",
                 "Yes" if (r["inv_leb"] and r["lebanon_invited"]) else "No",
                 r["lebanon_rsvp"] or "pending",
                 r["lebanon_table"] or "",
@@ -1829,6 +1864,8 @@ async def import_csv(file: UploadFile = File(...), user: dict = Depends(require_
         if not family_allowed(user, fam):
             continue
         addr = first.get("invitation address") or first.get("address") or ""
+        inv_phone = first.get("phone number") or first.get("phone") or ""
+        inv_email = first.get("email") or ""
         code = (first.get("rsvp code") or first.get("rsvp_code") or "").upper()
         inv_id_str = first.get("invitation id") or first.get("invitation_id") or ""
 
@@ -1853,10 +1890,14 @@ async def import_csv(file: UploadFile = File(...), user: dict = Depends(require_
             cur.execute(
                 """
                 UPDATE invitations
-                SET invitation_name=?, family=?, address=?, lebanon_invited=?, cleveland_invited=?
+                SET invitation_name=?, family=?, address=?, phone=?, email=?, lebanon_invited=?, cleveland_invited=?
                 WHERE id=?
                 """,
-                (inv_name, fam, addr or existing["address"], 1 if any_leb else 0, 1 if any_cle else 0, inv_id),
+                (
+                    inv_name, fam, addr or existing["address"],
+                    inv_phone or existing["phone"], inv_email or existing["email"],
+                    1 if any_leb else 0, 1 if any_cle else 0, inv_id,
+                ),
             )
             updated_invs += 1
         else:
@@ -1864,11 +1905,11 @@ async def import_csv(file: UploadFile = File(...), user: dict = Depends(require_
             cur.execute(
                 """
                 INSERT INTO invitations (
-                    invitation_name, family, address, to_confirm, notes, rsvp_code,
+                    invitation_name, family, address, phone, email, to_confirm, notes, rsvp_code,
                     lebanon_invited, cleveland_invited, created_at
-                ) VALUES (?, ?, ?, 0, '', ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, 0, '', ?, ?, ?, ?)
                 """,
-                (inv_name, fam, addr, new_code, 1 if any_leb else 0, 1 if any_cle else 0, now_iso),
+                (inv_name, fam, addr, inv_phone, inv_email, new_code, 1 if any_leb else 0, 1 if any_cle else 0, now_iso),
             )
             inv_id = cur.lastrowid
             created_invs += 1
