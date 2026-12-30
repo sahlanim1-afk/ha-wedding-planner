@@ -56,11 +56,14 @@ DEFAULT_SETTINGS = {
     "hero_pos_y": "50",
     "hero_fit": "cover",
     "hero_fade": "48",
+    "hero_text_x": "0",
+    "hero_text_y": "0",
     "hero_m_height": "340",
     "hero_m_pos_x": "50",
     "hero_m_pos_y": "35",
     "hero_m_fit": "cover",
     "hero_m_fade": "62",
+    "hero_m_text_y": "-42",
 }
 
 if SECRET_PATH.exists():
