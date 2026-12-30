@@ -29,7 +29,7 @@ MEDIA_DIR.mkdir(parents=True, exist_ok=True)
 
 DEFAULT_FAMILIES = ["Family A", "Family B", "Friends", "Colleagues"]
 VALID_RSVP = {"pending", "attending", "declined", "maybe"}
-MAX_UPLOAD_BYTES = 60 * 1024 * 1024  # 60 MB per photo/video
+MAX_UPLOAD_BYTES = 300 * 1024 * 1024  # 300 MB per photo/video
 
 DEFAULT_SETTINGS = {
     "couple_names": "Micho & Gigi",
@@ -46,6 +46,7 @@ DEFAULT_SETTINGS = {
     "whatsapp_number": "",
     "sms_number": "",
     "auto_approve_photos": "1",
+    "engagement_album_visibility": "helpers",
 }
 
 if SECRET_PATH.exists():
@@ -207,6 +208,7 @@ def init_db() -> None:
             uploader_name TEXT NOT NULL DEFAULT 'Guest',
             caption TEXT NOT NULL DEFAULT '',
             approved INTEGER NOT NULL DEFAULT 1,
+            featured_on_home INTEGER NOT NULL DEFAULT 0,
             created_at TEXT NOT NULL
         )
         """
@@ -235,6 +237,7 @@ def init_db() -> None:
     ensure_column(conn, "guests", "cleveland_invited", "INTEGER NOT NULL DEFAULT 0")
     ensure_column(conn, "guests", "cleveland_rsvp", "TEXT NOT NULL DEFAULT 'pending'")
     ensure_column(conn, "guests", "cleveland_table", "TEXT NOT NULL DEFAULT ''")
+    ensure_column(conn, "media_uploads", "featured_on_home", "INTEGER NOT NULL DEFAULT 0")
 
     # Backfill lebanon_table from legacy table_number where blank
     cur.execute("UPDATE guests SET lebanon_table = table_number WHERE lebanon_table = '' AND table_number != ''")
@@ -618,15 +621,44 @@ async def auth_logout(response: Response):
     return {"ok": True}
 
 
+def can_view_engagement_album(user: dict, settings: dict) -> bool:
+    vis = (settings.get("engagement_album_visibility") or "helpers").lower()
+    if vis == "public":
+        return True
+    perms = (user.get("permissions") or {})
+    if perms.get("is_admin"):
+        return True
+    if vis == "helpers":
+        return bool(user.get("authenticated"))
+    return False
+
+
 # ---------- Public Guest Routes ----------
 
 @app.get("/api/public/site")
 async def public_site(user: dict = Depends(resolve_user)):
     conn = get_db()
     settings = get_settings(conn)
-    photo_count = conn.execute("SELECT COUNT(*) AS c FROM media_uploads WHERE approved = 1").fetchone()["c"]
+    can_eng = can_view_engagement_album(user, settings)
+    if can_eng:
+        photo_count = conn.execute("SELECT COUNT(*) AS c FROM media_uploads WHERE approved = 1").fetchone()["c"]
+    else:
+        photo_count = conn.execute("SELECT COUNT(*) AS c FROM media_uploads WHERE approved = 1 AND event != 'engagement'").fetchone()["c"]
+    featured = []
+    for r in conn.execute(
+        "SELECT * FROM media_uploads WHERE approved = 1 AND featured_on_home = 1 ORDER BY media_type ASC, id ASC"
+    ).fetchall():
+        d = dict(r)
+        d["url"] = f"api/media/{d['filename']}"
+        featured.append(d)
     conn.close()
-    return {"settings": settings, "photo_count": photo_count, "user": user}
+    return {
+        "settings": settings,
+        "photo_count": photo_count,
+        "featured_media": featured,
+        "can_view_engagement": can_eng,
+        "user": user,
+    }
 
 
 @app.get("/api/public/rsvp/lookup")
@@ -760,6 +792,8 @@ async def public_rsvp_submit(payload: dict):
 async def list_photos(event: Optional[str] = None, user: dict = Depends(resolve_user)):
     can_mod = bool((user.get("permissions") or {}).get("can_moderate_photos"))
     conn = get_db()
+    settings = get_settings(conn)
+    can_eng = can_view_engagement_album(user, settings)
     if can_mod:
         rows = conn.execute("SELECT * FROM media_uploads ORDER BY id DESC").fetchall()
     else:
@@ -767,12 +801,19 @@ async def list_photos(event: Optional[str] = None, user: dict = Depends(resolve_
     conn.close()
     items = []
     for r in rows:
-        if event in ("lebanon", "cleveland") and r["event"] != event:
+        if r["event"] == "engagement" and not can_eng:
+            continue
+        if event in ("engagement", "lebanon", "cleveland") and r["event"] != event:
             continue
         d = dict(r)
         d["url"] = f"api/media/{d['filename']}"
         items.append(d)
-    return {"items": items, "can_moderate": can_mod}
+    return {
+        "items": items,
+        "can_moderate": can_mod,
+        "can_view_engagement": can_eng,
+        "engagement_visibility": settings.get("engagement_album_visibility", "helpers"),
+    }
 
 
 @app.post("/api/public/photos/upload")
@@ -781,42 +822,69 @@ async def upload_photo(
     event: str = Form("lebanon"),
     uploader_name: str = Form("Guest"),
     caption: str = Form(""),
+    featured_on_home: str = Form("0"),
+    user: dict = Depends(resolve_user),
 ):
     ct = (file.content_type or "").lower()
     if not (ct.startswith("image/") or ct.startswith("video/")):
         raise HTTPException(status_code=400, detail="Only image and video files are supported")
 
-    data = await file.read()
-    if not data or len(data) > MAX_UPLOAD_BYTES:
-        raise HTTPException(status_code=400, detail="File must be under 60 MB")
-
     ext = Path(file.filename or "upload.jpg").suffix.lower()
     if not ext or len(ext) > 8:
         ext = ".mp4" if ct.startswith("video/") else ".jpg"
     fname = f"{datetime.utcnow().strftime('%Y%m%d_%H%M%S')}_{secrets.token_hex(6)}{ext}"
-    (MEDIA_DIR / fname).write_bytes(data)
+    dest = MEDIA_DIR / fname
 
-    ev = event if event in ("lebanon", "cleveland") else "lebanon"
+    total_bytes = 0
+    try:
+        with dest.open("wb") as out:
+            while True:
+                chunk = await file.read(1024 * 1024)
+                if not chunk:
+                    break
+                total_bytes += len(chunk)
+                if total_bytes > MAX_UPLOAD_BYTES:
+                    raise HTTPException(status_code=400, detail="File must be under 300 MB")
+                out.write(chunk)
+    except Exception:
+        if dest.exists():
+            dest.unlink()
+        raise
+
+    if total_bytes == 0:
+        if dest.exists():
+            dest.unlink()
+        raise HTTPException(status_code=400, detail="Empty file")
+
+    ev = event if event in ("engagement", "lebanon", "cleveland") else "lebanon"
     mtype = "video" if ct.startswith("video/") else "photo"
     up_name = (uploader_name or "Guest").strip()[:60] or "Guest"
     cap = (caption or "").strip()[:200]
+    can_mod = bool((user.get("permissions") or {}).get("can_moderate_photos"))
+    feat = 1 if (can_mod and str(featured_on_home).lower() in ("1", "true", "yes")) else 0
 
     conn = get_db()
     settings = get_settings(conn)
-    approved = 1 if settings.get("auto_approve_photos", "1") == "1" else 0
+    if ev == "engagement" and not can_view_engagement_album(user, settings):
+        conn.close()
+        if dest.exists():
+            dest.unlink()
+        raise HTTPException(status_code=403, detail="Only authorized users can upload to the Engagement album")
+
+    approved = 1 if (can_mod or settings.get("auto_approve_photos", "1") == "1") else 0
     cur = conn.cursor()
     cur.execute(
         """
-        INSERT INTO media_uploads (filename, original_name, media_type, mime_type, size_bytes, event, uploader_name, caption, approved, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO media_uploads (filename, original_name, media_type, mime_type, size_bytes, event, uploader_name, caption, approved, featured_on_home, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
-        (fname, (file.filename or "")[:120], mtype, ct, len(data), ev, up_name, cap, approved, datetime.utcnow().isoformat() + "Z"),
+        (fname, (file.filename or "")[:120], mtype, ct, total_bytes, ev, up_name, cap, approved, feat, datetime.utcnow().isoformat() + "Z"),
     )
     mid = cur.lastrowid
     log_change(conn, up_name, "upload", "media", mid, f"Uploaded {mtype} to {ev.title()} album")
     conn.commit()
     conn.close()
-    return {"ok": True, "id": mid, "approved": bool(approved)}
+    return {"ok": True, "id": mid, "approved": bool(approved), "featured_on_home": bool(feat)}
 
 
 @app.get("/api/media/{filename}")
@@ -830,10 +898,29 @@ async def serve_media(filename: str):
 
 @app.put("/api/admin/photos/{media_id}")
 async def moderate_photo(media_id: int, payload: dict, user: dict = Depends(require_perm("can_moderate_photos"))):
-    approved = 1 if payload.get("approved") else 0
     conn = get_db()
-    conn.execute("UPDATE media_uploads SET approved = ? WHERE id = ?", (approved, media_id))
-    log_change(conn, user["display_name"], "moderate", "media", media_id, f"{'Approved' if approved else 'Hidden'} photo/video #{media_id}")
+    row = conn.execute("SELECT * FROM media_uploads WHERE id = ?", (media_id,)).fetchone()
+    if not row:
+        conn.close()
+        raise HTTPException(status_code=404, detail="Media not found")
+    approved = 1 if payload.get("approved", row["approved"]) else 0
+    featured = 1 if payload.get("featured_on_home", row["featured_on_home"]) else 0
+    ev = str(payload.get("event", row["event"]))
+    if ev not in ("engagement", "lebanon", "cleveland"):
+        ev = row["event"]
+    cap = str(payload.get("caption", row["caption"]) or "").strip()[:200]
+    conn.execute(
+        "UPDATE media_uploads SET approved = ?, featured_on_home = ?, event = ?, caption = ? WHERE id = ?",
+        (approved, featured, ev, cap, media_id),
+    )
+    log_change(
+        conn,
+        user["display_name"],
+        "moderate",
+        "media",
+        media_id,
+        f"Updated media #{media_id} (approved={approved}, featured={featured}, album={ev})",
+    )
     conn.commit()
     conn.close()
     return {"ok": True}
