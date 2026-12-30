@@ -388,6 +388,9 @@ def parse_session(token: Optional[str]) -> Optional[tuple[str, str]]:
 
 
 def is_ingress_request(request: Request) -> bool:
+    # Never treat public Cloudflare Tunnel traffic as Home Assistant Ingress
+    if request.headers.get("CF-Ray") or request.headers.get("CF-Connecting-IP"):
+        return False
     if request.headers.get("X-Ingress-Path"):
         return True
     client_host = request.client.host if request.client else ""
