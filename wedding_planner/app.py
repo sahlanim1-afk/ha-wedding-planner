@@ -8,6 +8,8 @@ import re
 import secrets
 import sqlite3
 import string
+import threading
+import urllib.request
 from datetime import datetime
 from pathlib import Path
 from typing import Optional
@@ -260,7 +262,8 @@ def init_db() -> None:
             username TEXT NOT NULL DEFAULT '',
             invitation_name TEXT NOT NULL DEFAULT '',
             referrer TEXT NOT NULL DEFAULT '',
-            user_agent TEXT NOT NULL DEFAULT ''
+            user_agent TEXT NOT NULL DEFAULT '',
+            location TEXT NOT NULL DEFAULT ''
         )
         """
     )
@@ -294,6 +297,7 @@ def init_db() -> None:
     ensure_column(conn, "guests", "cleveland_rsvp", "TEXT NOT NULL DEFAULT 'pending'")
     ensure_column(conn, "guests", "cleveland_table", "TEXT NOT NULL DEFAULT ''")
     ensure_column(conn, "media_uploads", "featured_on_home", "INTEGER NOT NULL DEFAULT 0")
+    ensure_column(conn, "site_visits", "location", "TEXT NOT NULL DEFAULT ''")
 
     # Backfill lebanon_table from legacy table_number where blank
     cur.execute("UPDATE guests SET lebanon_table = table_number WHERE lebanon_table = '' AND table_number != ''")
@@ -628,6 +632,52 @@ def parse_user_agent(ua: str) -> tuple[str, str, str]:
     return dev, os_name, br
 
 
+_geo_cache: dict[str, tuple[str, str]] = {}
+
+
+def lookup_ip_geo(ip: str) -> tuple[str, str]:
+    clean = (ip or "").strip()
+    if not clean or clean.startswith(("127.", "10.", "192.168.", "172.16.", "172.17.", "172.30.", "::1")):
+        return "Local Network", ""
+    if clean in _geo_cache:
+        return _geo_cache[clean]
+    try:
+        req = urllib.request.Request(f"https://ipwho.is/{clean}", headers={"User-Agent": "WeddingPlatform/3.7"})
+        with urllib.request.urlopen(req, timeout=3) as resp:
+            data = json.loads(resp.read().decode("utf-8", errors="ignore"))
+        if data.get("success"):
+            parts = [p for p in [data.get("city"), data.get("region"), data.get("country_code")] if p]
+            loc = ", ".join(parts)
+            isp = (data.get("connection") or {}).get("isp") or ""
+            if isp:
+                loc = f"{loc} ({isp[:32]})" if loc else isp[:32]
+            cc = str(data.get("country_code") or "").upper()
+            _geo_cache[clean] = (loc, cc)
+            return loc, cc
+    except Exception:
+        pass
+    return "", ""
+
+
+def _fill_visit_geo_async(visit_id: int, ip: str) -> None:
+    loc, cc = lookup_ip_geo(ip)
+    if not loc and not cc:
+        return
+    try:
+        conn = get_db()
+        if cc:
+            conn.execute(
+                "UPDATE site_visits SET location = ?, country = CASE WHEN country = '' THEN ? ELSE country END WHERE id = ?",
+                (loc, cc, visit_id),
+            )
+        else:
+            conn.execute("UPDATE site_visits SET location = ? WHERE id = ?", (loc, visit_id))
+        conn.commit()
+        conn.close()
+    except Exception:
+        pass
+
+
 def record_visit(request: Request, user: dict, path: str, invitation_name: str = "") -> None:
     try:
         if is_ingress_request(request):
@@ -642,18 +692,25 @@ def record_visit(request: Request, user: dict, path: str, invitation_name: str =
             or (request.client.host if request.client else "")
         )
         country = (request.headers.get("CF-IPCountry") or "").upper()
+        cf_city = (request.headers.get("CF-IPCity") or "").strip()
+        cf_reg = (request.headers.get("CF-Region") or "").strip()
+        init_loc = ", ".join([p for p in [cf_city, cf_reg, country] if p]) if cf_city else _geo_cache.get(ip, ("", ""))[0]
         ref = (request.headers.get("Referer") or "")[:200]
         uname = user.get("display_name", "") if user.get("authenticated") else ""
         conn = get_db()
-        conn.execute(
+        cur = conn.cursor()
+        cur.execute(
             """
-            INSERT INTO site_visits (timestamp, path, ip, country, device_type, os_name, browser, username, invitation_name, referrer, user_agent)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO site_visits (timestamp, path, ip, country, device_type, os_name, browser, username, invitation_name, referrer, user_agent, location)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
-            (datetime.utcnow().isoformat() + "Z", path[:120], ip[:64], country[:8], dev, os_name, br, uname[:60], invitation_name[:120], ref, ua[:300]),
+            (datetime.utcnow().isoformat() + "Z", path[:120], ip[:64], country[:8], dev, os_name, br, uname[:60], invitation_name[:120], ref, ua[:300], init_loc[:140]),
         )
+        vid = cur.lastrowid
         conn.commit()
         conn.close()
+        if not init_loc and ip:
+            threading.Thread(target=_fill_visit_geo_async, args=(vid, ip), daemon=True).start()
     except Exception:
         pass
 
@@ -1805,6 +1862,17 @@ async def get_audit_log(limit: int = 200, user: dict = Depends(require_perm("can
 @app.get("/api/admin/traffic")
 async def get_traffic(limit: int = 200, user: dict = Depends(require_perm("can_view_audit"))):
     conn = get_db()
+    # Backfill up to 10 recent visits missing IP location
+    missing = conn.execute("SELECT id, ip FROM site_visits WHERE location = '' AND ip != '' ORDER BY id DESC LIMIT 10").fetchall()
+    for m in missing:
+        loc, cc = lookup_ip_geo(m["ip"])
+        if loc:
+            conn.execute(
+                "UPDATE site_visits SET location = ?, country = CASE WHEN country = '' THEN ? ELSE country END WHERE id = ?",
+                (loc, cc, m["id"]),
+            )
+    if missing:
+        conn.commit()
     all_rows = conn.execute("SELECT * FROM site_visits ORDER BY id DESC LIMIT 5000").fetchall()
     conn.close()
 
