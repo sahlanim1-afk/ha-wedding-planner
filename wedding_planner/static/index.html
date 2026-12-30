@@ -3,795 +3,1260 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="theme-color" content="#0e1016" />
-  <meta name="apple-mobile-web-app-capable" content="yes" />
-  <title>Wedding Guest List</title>
-  <link rel="manifest" href="./manifest.json" />
-  <link rel="icon" href="./static/icon.svg" type="image/svg+xml" />
+  <meta name="theme-color" content="#0b0f17" />
+  <title>Micho &amp; Gigi — Wedding Platform</title>
+  <link rel="manifest" href="manifest.json" />
   <style>
     :root {
-      --bg: #0e1016;
-      --surface: #151822;
-      --surface2: #1c202e;
-      --border: rgba(255,255,255,0.08);
-      --text: #f3f4f6;
-      --muted: #9ca3af;
-      --accent: #3b82f6;
-      --pink: #ec4899;
-      --green: #10b981;
-      --amber: #f59e0b;
-      --red: #ef4444;
+      --bg: #0b0f17;
+      --surface: #121826;
+      --surface2: #182133;
+      --border: #243047;
+      --text: #f3f6fc;
+      --muted: #94a3b8;
+      --accent: #d4af37;
+      --accent2: #60a5fa;
+      --success: #34d399;
+      --warning: #fbbf24;
+      --danger: #f87171;
+      --radius: 16px;
     }
-    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    * { box-sizing: border-box; }
     body {
-      margin: 0; background: var(--bg); color: var(--text);
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      padding-bottom: 48px;
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      -webkit-font-smoothing: antialiased;
+      padding-bottom: 84px;
     }
-    .wrap { max-width: 1000px; margin: 0 auto; padding: 16px 14px; }
-
-    /* Login screen */
-    .login-wrap {
-      min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 16px;
+    a { color: var(--accent2); text-decoration: none; }
+    button, input, select, textarea { font-family: inherit; }
+    .topbar {
+      position: sticky; top: 0; z-index: 40;
+      background: rgba(11, 15, 23, 0.9);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 16px;
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
     }
-    .login-card {
-      background: var(--surface); border: 1px solid var(--border); border-radius: 20px;
-      padding: 26px 22px; width: 100%; max-width: 380px; text-align: center;
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 16px; }
+    .brand-sub { font-size: 11px; color: var(--muted); font-weight: 500; }
+    .desktop-nav { display: none; gap: 6px; }
+    @media (min-width: 768px) {
+      body { padding-bottom: 24px; }
+      .desktop-nav { display: flex; }
+      .bottom-nav { display: none !important; }
     }
-    .login-card h1 { margin: 0 0 6px; font-size: 22px; }
-    .login-card p { margin: 0 0 18px; font-size: 13px; color: var(--muted); }
-    .login-err { color: #f87171; font-size: 12px; margin-bottom: 10px; display: none; }
-
-    header {
-      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
-      gap: 10px; margin-bottom: 14px;
+    .nav-btn {
+      background: transparent; color: var(--muted); border: 1px solid transparent;
+      padding: 7px 12px; border-radius: 10px; cursor: pointer; font-size: 13px; font-weight: 600;
     }
-    .brand h1 { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -0.3px; }
-    .brand small { color: var(--muted); font-size: 12px; display: block; margin-top: 2px; }
-    .hdr-btns { display: flex; gap: 8px; flex-wrap: wrap; }
-
+    .nav-btn.active { background: var(--surface2); color: var(--text); border-color: var(--border); }
+    .bottom-nav {
+      position: fixed; bottom: 0; left: 0; right: 0; z-index: 40;
+      background: rgba(18, 24, 38, 0.96); backdrop-filter: blur(12px);
+      border-top: 1px solid var(--border);
+      display: flex; justify-content: space-around; padding: 8px 6px calc(8px + env(safe-area-inset-bottom));
+    }
+    .bnav-btn {
+      background: none; border: none; color: var(--muted); cursor: pointer;
+      display: flex; flex-direction: column; align-items: center; gap: 2px;
+      font-size: 11px; font-weight: 600; padding: 4px 8px; border-radius: 10px;
+    }
+    .bnav-btn.active { color: var(--accent); }
+    .bnav-btn .ico { font-size: 18px; line-height: 1.1; }
+    .container { max-width: 1080px; margin: 0 auto; padding: 16px; }
+    .card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 16px; margin-bottom: 14px;
+    }
+    .hero {
+      text-align: center; padding: 28px 18px;
+      background: radial-gradient(circle at top, rgba(212, 175, 55, 0.14), transparent 65%), var(--surface);
+    }
+    .hero h1 { margin: 8px 0 6px; font-size: 32px; letter-spacing: -0.02em; }
+    .eyebrow { font-size: 11px; text-transform: uppercase; letter-spacing: 0.2em; color: var(--accent); font-weight: 700; }
+    .countdown { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; max-width: 340px; margin: 18px auto 20px; }
+    .cd-box { background: var(--bg); border: 1px solid var(--border); border-radius: 12px; padding: 10px 6px; }
+    .cd-val { font-size: 22px; font-weight: 800; font-variant-numeric: tabular-nums; color: var(--accent); }
+    .cd-lbl { font-size: 11px; color: var(--muted); }
+    .grid-2 { display: grid; grid-template-columns: 1fr; gap: 12px; }
+    @media (min-width: 680px) { .grid-2 { grid-template-columns: 1fr 1fr; } }
+    .grid-3 { display: grid; grid-template-columns: 1fr; gap: 10px; }
+    @media (min-width: 680px) { .grid-3 { grid-template-columns: repeat(3, 1fr); } }
+    .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .between { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
     .btn {
       background: var(--surface2); color: var(--text); border: 1px solid var(--border);
-      border-radius: 10px; padding: 8px 13px; font-size: 13px; font-weight: 600;
-      cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
+      padding: 8px 13px; border-radius: 10px; cursor: pointer; font-size: 13px; font-weight: 600;
+      display: inline-flex; align-items: center; gap: 6px;
     }
-    .btn:hover { border-color: var(--accent); }
-    .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-    .btn.green { background: rgba(16,185,129,0.16); border-color: rgba(16,185,129,0.45); color: #34d399; }
-    .btn.amber { background: rgba(245,158,11,0.16); border-color: rgba(245,158,11,0.45); color: #fbbf24; }
-    .btn.danger { background: rgba(239,68,68,0.14); border-color: rgba(239,68,68,0.38); color: #f87171; }
-    .btn.sm { padding: 5px 10px; font-size: 12px; }
-
-    /* KPIs */
-    .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 12px; }
-    .kpi {
-      background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 12px 14px;
+    .btn:hover { border-color: var(--accent2); }
+    .btn-primary { background: var(--accent); color: #111827; border-color: var(--accent); }
+    .btn-blue { background: var(--accent2); color: #0b0f17; border-color: var(--accent2); }
+    .btn-danger { background: rgba(248, 113, 113, 0.12); color: var(--danger); border-color: rgba(248, 113, 113, 0.35); }
+    .btn-sm { padding: 5px 10px; font-size: 12px; border-radius: 8px; }
+    .input, select.input, textarea.input {
+      width: 100%; background: var(--bg); color: var(--text); border: 1px solid var(--border);
+      border-radius: 10px; padding: 9px 11px; font-size: 13px;
     }
-    .kpi span { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; }
-    .kpi b { display: block; font-size: 24px; margin-top: 3px; font-weight: 700; }
-    .kpi small { font-size: 11px; color: var(--muted); }
-    .kpi.clickable { cursor: pointer; }
-    .kpi.active { border-color: var(--amber); background: rgba(245,158,11,0.09); }
-
-    /* Filters */
-    .toolbar {
-      display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px;
-    }
-    .search-in {
-      flex: 1; min-width: 200px; background: var(--surface); color: var(--text);
-      border: 1px solid var(--border); border-radius: 11px; padding: 10px 13px;
-      font-size: 14px; outline: none;
-    }
-    .search-in:focus { border-color: var(--accent); }
-    .fam-chips { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 14px; align-items: center; }
-    .chip {
-      background: var(--surface); border: 1px solid var(--border); color: var(--muted);
-      border-radius: 999px; padding: 5px 12px; font-size: 12px; font-weight: 600; cursor: pointer;
-    }
-    .chip.active { background: var(--accent); border-color: var(--accent); color: #fff; }
-    .chip.add-fam { border-style: dashed; color: #60a5fa; border-color: rgba(59,130,246,0.45); }
-
-    /* Parent Accordion */
-    .acc {
-      background: var(--surface); border: 1px solid var(--border);
-      border-radius: 15px; margin-bottom: 9px; overflow: hidden;
-      transition: border-color 0.15s;
-    }
-    .acc.open { border-color: rgba(59,130,246,0.45); }
-    .acc-head {
-      display: flex; align-items: center; justify-content: space-between; gap: 10px;
-      padding: 13px 15px; cursor: pointer; user-select: none;
-    }
-    .acc-head:hover { background: rgba(255,255,255,0.02); }
-    .acc-left { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; }
-    .chev {
-      font-size: 14px; color: var(--muted); transition: transform 0.18s; width: 16px; text-align: center;
-      flex-shrink: 0;
-    }
-    .acc.open > .acc-head .chev { transform: rotate(90deg); color: #60a5fa; }
-    .inv-info { min-width: 0; }
-    .inv-name { font-size: 15px; font-weight: 700; display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
-    .inv-sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .input:focus { outline: none; border-color: var(--accent2); }
     .pill {
-      font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px;
-      background: var(--surface2); border: 1px solid var(--border); color: #d1d5db;
+      display: inline-flex; align-items: center; gap: 4px;
+      padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 600;
+      border: 1px solid var(--border); background: var(--bg); color: var(--muted);
     }
-    .pill.fam-edit { cursor: pointer; }
-    .pill.fam-edit:hover { border-color: var(--accent); color: #93c5fd; }
-    .pill.cnt { background: rgba(59,130,246,0.16); border-color: rgba(59,130,246,0.4); color: #93c5fd; }
-    .pill.fu { background: rgba(245,158,11,0.18); border-color: rgba(245,158,11,0.45); color: #fbbf24; }
-    .pill.diet { background: rgba(236,72,153,0.18); border-color: rgba(236,72,153,0.45); color: #f472b6; }
-    .pill.child { background: rgba(16,185,129,0.18); border-color: rgba(16,185,129,0.45); color: #34d399; }
-    .pill.tbl { background: rgba(139,92,246,0.18); border-color: rgba(139,92,246,0.45); color: #c4b5fd; }
-    .fam-inline-sel {
-      background: var(--surface2); color: var(--text); border: 1px solid var(--accent);
-      border-radius: 999px; padding: 2px 8px; font-size: 11px; font-weight: 600; outline: none;
+    .pill-gold { border-color: rgba(212, 175, 55, 0.45); color: var(--accent); }
+    .pill-green { border-color: rgba(52, 211, 153, 0.45); color: var(--success); }
+    .pill-red { border-color: rgba(248, 113, 113, 0.45); color: var(--danger); }
+    .pill-yellow { border-color: rgba(251, 191, 36, 0.45); color: var(--warning); }
+    .pill-blue { border-color: rgba(96, 165, 250, 0.45); color: var(--accent2); }
+    .kpi { background: var(--bg); border: 1px solid var(--border); border-radius: 12px; padding: 12px; }
+    .kpi-title { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
+    .kpi-num { font-size: 20px; font-weight: 800; margin-top: 2px; }
+    .kpi-sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .inv-card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; margin-bottom: 10px; overflow: hidden; }
+    .inv-head { padding: 12px 14px; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .inv-body { border-top: 1px solid var(--border); padding: 12px 14px; background: rgba(11, 15, 23, 0.55); }
+    .guest-box { border: 1px solid var(--border); border-radius: 12px; background: var(--surface); margin-top: 8px; overflow: hidden; }
+    .guest-head { padding: 10px 12px; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; }
+    .guest-body { border-top: 1px solid var(--border); padding: 12px; background: var(--bg); }
+    .field-grid { display: grid; grid-template-columns: 1fr; gap: 8px; }
+    @media (min-width: 640px) { .field-grid { grid-template-columns: 1fr 1fr; } }
+    .field-lbl { font-size: 11px; color: var(--muted); margin-bottom: 3px; display: block; }
+    .gallery { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+    @media (min-width: 700px) { .gallery { grid-template-columns: repeat(3, 1fr); } }
+    .media-card { background: var(--bg); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+    .media-card img, .media-card video { width: 100%; height: 180px; object-fit: cover; display: block; background: #000; }
+    .modal-backdrop {
+      position: fixed; inset: 0; z-index: 60; background: rgba(0, 0, 0, 0.72);
+      display: flex; align-items: center; justify-content: center; padding: 16px;
     }
-    .acc-right { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
-    .icon-btn {
-      background: var(--surface2); border: 1px solid var(--border); color: var(--muted);
-      border-radius: 8px; padding: 5px 8px; font-size: 12px; cursor: pointer;
-    }
-    .icon-btn:hover { color: var(--text); border-color: var(--accent); }
-    .icon-btn.del:hover { color: #f87171; border-color: var(--red); }
-
-    .acc-body {
-      display: none; border-top: 1px solid var(--border);
-      padding: 12px 14px 14px; background: #11141c;
-    }
-    .acc.open > .acc-body { display: block; }
-
-    /* Parent Address & Guest Controls bar */
-    .inv-bar {
-      display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end;
-      background: var(--surface); border: 1px solid var(--border);
-      border-radius: 11px; padding: 10px 12px; margin-bottom: 10px;
-    }
-    .inv-addr-wrap { flex: 1; min-width: 220px; }
-    .inv-addr-wrap label { display: block; font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.4px; margin-bottom: 3px; }
-    .inv-addr-wrap input {
-      width: 100%; background: var(--surface2); color: var(--text);
-      border: 1px solid var(--border); border-radius: 8px; padding: 7px 10px; font-size: 13px; outline: none;
-    }
-    .inv-addr-wrap input:focus { border-color: var(--accent); }
-
-    /* Nested Individual Guest Accordion */
-    .g-acc {
-      background: var(--surface); border: 1px solid var(--border);
-      border-radius: 11px; margin-bottom: 7px; overflow: hidden;
-    }
-    .g-acc.fu { border-color: rgba(245,158,11,0.4); }
-    .g-head {
-      display: flex; align-items: center; justify-content: space-between; gap: 8px;
-      padding: 9px 12px; cursor: pointer; user-select: none;
-    }
-    .g-head:hover { background: rgba(255,255,255,0.02); }
-    .g-left { display: flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap; }
-    .g-chev { font-size: 12px; color: var(--muted); transition: transform 0.15s; width: 12px; text-align: center; }
-    .g-acc.open > .g-head .g-chev { transform: rotate(90deg); color: #60a5fa; }
-    .g-title { font-size: 13px; font-weight: 600; color: var(--text); }
-    .g-title span.idx { color: #93c5fd; margin-right: 6px; }
-    .g-body {
-      display: none; border-top: 1px solid var(--border);
-      padding: 11px 12px; background: #131620;
-    }
-    .g-acc.open > .g-body { display: block; }
-
-    .g-grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 7px; margin-bottom: 8px; }
-    .g-grid-3 { display: grid; grid-template-columns: 0.7fr 1.15fr 1.15fr; gap: 7px; margin-bottom: 8px; }
-    .g-field label { display: block; font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.4px; margin-bottom: 3px; }
-    .g-field input {
-      width: 100%; background: var(--surface2); color: var(--text);
-      border: 1px solid var(--border); border-radius: 8px; padding: 7px 9px;
-      font-size: 13px; font-family: inherit; outline: none;
-    }
-    .g-field input:focus { border-color: var(--accent); }
-    .g-checks { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; padding-top: 2px; }
-    .chk-lbl {
-      display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text); cursor: pointer;
-    }
-    .chk-lbl input { width: 16px; height: 16px; accent-color: var(--accent); }
-
-    /* Modals */
-    .modal-bg {
-      position: fixed; inset: 0; background: rgba(0,0,0,0.72); backdrop-filter: blur(4px);
-      display: none; align-items: center; justify-content: center; padding: 14px; z-index: 100;
-    }
-    .modal-bg.show { display: flex; }
     .modal {
-      background: var(--surface); border: 1px solid var(--border); border-radius: 18px;
-      width: 100%; max-width: 520px; max-height: 88vh; overflow-y: auto; padding: 18px;
+      width: 100%; max-width: 480px; max-height: 90vh; overflow-y: auto;
+      background: var(--surface); border: 1px solid var(--border); border-radius: 18px; padding: 20px;
     }
-    .modal h2 { margin: 0 0 14px; font-size: 18px; display: flex; justify-content: space-between; align-items: center; }
-    .m-field { margin-bottom: 11px; }
-    .m-field label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; font-weight: 600; }
-    .m-field input, .m-field select, .m-field textarea {
-      width: 100%; background: var(--surface2); color: var(--text);
-      border: 1px solid var(--border); border-radius: 10px; padding: 9px 11px;
-      font-size: 14px; font-family: inherit; outline: none;
-    }
-    .audit-row {
-      padding: 8px 10px; border-bottom: 1px solid var(--border); font-size: 12px;
-    }
-    .audit-row b { color: #93c5fd; }
-    .audit-row small { color: var(--muted); display: block; margin-top: 2px; }
-    .url-box {
-      background: var(--surface2); border: 1px solid rgba(16,185,129,0.4); border-radius: 10px;
-      padding: 10px 12px; margin-bottom: 12px; font-size: 12px;
-    }
-    .url-box code { color: #34d399; word-break: break-all; font-size: 13px; }
-
     .toast {
-      position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%);
-      background: #1f2937; color: #fff; border: 1px solid rgba(255,255,255,0.12);
-      padding: 9px 16px; border-radius: 999px; font-size: 13px; font-weight: 600;
-      z-index: 200; display: none; box-shadow: 0 8px 24px rgba(0,0,0,0.45);
+      position: fixed; bottom: 88px; left: 50%; transform: translateX(-50%); z-index: 70;
+      background: var(--surface2); color: var(--text); border: 1px solid var(--accent);
+      padding: 10px 16px; border-radius: 12px; font-size: 13px; font-weight: 600;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.45); display: none;
     }
-    .toast.show { display: block; }
-
-    @media (max-width: 720px) {
-      .kpi-grid { grid-template-columns: 1fr 1fr; gap: 8px; }
-      .kpi b { font-size: 21px; }
-      .g-grid-4 { grid-template-columns: 1fr 1fr; }
-      .g-grid-3 { grid-template-columns: 1fr; }
-    }
+    .muted { color: var(--muted); font-size: 13px; }
+    .small { font-size: 12px; }
+    .hidden { display: none !important; }
+    .scroll-row { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; }
   </style>
 </head>
 <body>
+  <header class="topbar">
+    <div class="brand" style="cursor:pointer" onclick="goPage('home')">
+      <span style="font-size:20px">💍</span>
+      <div>
+        <div id="brand-title">Micho &amp; Gigi</div>
+        <div class="brand-sub" id="brand-sub">August 7, 2027 • Lebanon</div>
+      </div>
+    </div>
+    <nav class="desktop-nav" id="desktop-nav"></nav>
+    <div class="row" id="auth-bar"></div>
+  </header>
+
+  <main class="container" id="app"></main>
+  <nav class="bottom-nav" id="bottom-nav"></nav>
+  <div id="modal-root"></div>
   <div id="toast" class="toast"></div>
 
-  <!-- LOGIN VIEW (standalone / remote only) -->
-  <div id="loginView" class="login-wrap" style="display:none">
-    <form class="login-card" onsubmit="doLogin(event)">
-      <h1>💍 Wedding Guest List</h1>
-      <p>Sign in to view and edit the guest list</p>
-      <div id="loginErr" class="login-err">Invalid username or password</div>
-      <div class="m-field" style="text-align:left">
-        <label>Username</label>
-        <input id="lUser" type="text" autocomplete="username" required />
-      </div>
-      <div class="m-field" style="text-align:left">
-        <label>Password</label>
-        <input id="lPass" type="password" autocomplete="current-password" required />
-      </div>
-      <button type="submit" class="btn primary" style="width:100%;justify-content:center;padding:11px">Sign In</button>
-    </form>
-  </div>
-
-  <!-- MAIN APP VIEW -->
-  <div id="appView" class="wrap" style="display:none">
-    <header>
-      <div class="brand">
-        <h1>💍 Wedding Guest List</h1>
-        <small id="userSub">Loading…</small>
-      </div>
-      <div class="hdr-btns">
-        <button class="btn primary" onclick="openInvModal()">＋ Add Invitation</button>
-        <button id="auditBtn" class="btn" style="display:none" onclick="openAuditModal()">📜 Activity &amp; Link</button>
-        <button class="btn" onclick="window.location.href='./api/export.csv'">⬇ CSV</button>
-        <button id="logoutBtn" class="btn danger sm" style="display:none" onclick="doLogout()">Sign Out</button>
-      </div>
-    </header>
-
-    <div class="kpi-grid">
-      <div class="kpi">
-        <span>Total Guests</span>
-        <b id="kpiGuests">0</b>
-        <small id="kpiGuestsSub">Auto-counted</small>
-      </div>
-      <div class="kpi">
-        <span>Invitations</span>
-        <b id="kpiInvs">0</b>
-        <small id="kpiInvsSub">Households</small>
-      </div>
-      <div class="kpi">
-        <span>Children &lt;8 / Dietary</span>
-        <b id="kpiSpecial">0 / 0</b>
-        <small>Under 8 · Dietary</small>
-      </div>
-      <div id="kpiFuCard" class="kpi clickable" onclick="toggleFollowupFilter()" title="Tap to filter invitations needing follow-up">
-        <span>Follow-Up</span>
-        <b id="kpiFu" style="color:var(--amber)">0</b>
-        <small>Tap to filter</small>
-      </div>
-    </div>
-
-    <div class="toolbar">
-      <input id="qSearch" class="search-in" type="search" placeholder="Search invitation, family, guest name, phone, email, table, notes…" oninput="debouncedLoad()" />
-      <button class="btn sm" onclick="expandAllInvs(true)">Expand All</button>
-      <button class="btn sm" onclick="expandAllInvs(false)">Collapse All</button>
-    </div>
-
-    <div id="famChips" class="fam-chips"></div>
-
-    <div id="invList"></div>
-  </div>
-
-  <!-- ADD / EDIT INVITATION MODAL -->
-  <div id="invModal" class="modal-bg" onclick="if(event.target===this) closeModal('invModal')">
-    <div class="modal">
-      <h2 id="invModalTitle">Add Name on Invitation</h2>
-      <form onsubmit="saveInvitation(event)">
-        <input id="mInvId" type="hidden" />
-        <div class="m-field">
-          <label>Name on Invitation</label>
-          <input id="mInvName" type="text" placeholder="e.g., Sayed El Dib" required />
-        </div>
-        <div class="m-field">
-          <label>Family / Group</label>
-          <select id="mInvFamily"></select>
-        </div>
-        <div class="m-field">
-          <label>Mailing Address (Invitation Level)</label>
-          <input id="mInvAddr" type="text" placeholder="Street, City, State, ZIP" />
-        </div>
-        <div id="mGuestCountWrap" class="m-field">
-          <label>Initial Guest Placeholders</label>
-          <input id="mInvCount" type="number" min="1" max="100" value="1" />
-        </div>
-        <div class="m-field">
-          <label>Invitation Notes</label>
-          <textarea id="mInvNotes" rows="2" placeholder="Optional note (e.g., Without kids)"></textarea>
-        </div>
-        <div class="m-field" style="display:flex;align-items:center;gap:8px">
-          <input id="mInvConfirm" type="checkbox" style="width:17px;height:17px;accent-color:var(--amber)" />
-          <label for="mInvConfirm" style="margin:0;cursor:pointer">Flag for Follow-Up / To Confirm</label>
-        </div>
-        <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px">
-          <button type="button" class="btn" onclick="closeModal('invModal')">Cancel</button>
-          <button type="submit" class="btn primary">Save</button>
-        </div>
-      </form>
-    </div>
-  </div>
-
-  <!-- ADMIN ACTIVITY LOG & REMOTE LINK MODAL -->
-  <div id="auditModal" class="modal-bg" onclick="if(event.target===this) closeModal('auditModal')">
-    <div class="modal" style="max-width:640px">
-      <h2>
-        <span>📜 Change History &amp; Remote Access</span>
-        <button class="icon-btn" onclick="closeModal('auditModal')">✕</button>
-      </h2>
-      <div id="remoteUrlBox" class="url-box" style="display:none">
-        <div style="color:var(--muted);margin-bottom:4px">Remote Login URL for <b>Dib</b> (no Home Assistant access):</div>
-        <code id="remoteUrlVal"></code>
-      </div>
-      <div id="auditList"></div>
-    </div>
-  </div>
-
   <script>
-    let DATA = { invitations: [], summary: {}, user: null };
-    let SELECTED_FAM = "";
-    let FOLLOWUP_ONLY = false;
-    let OPEN_INVS = new Set();
-    let OPEN_GUESTS = new Set();
-    let EDITING_FAM_INV = null;
-    let LOAD_TIMER = null;
+    // Resolve API base safely for both HA Ingress (/api/hassio_ingress/xxx/) and www.michoandgigi.com/r/CODE
+    function getApiBase() {
+      const p = window.location.pathname;
+      const m = p.match(/^(\/api\/hassio_ingress\/[^/]+\/)/);
+      if (m) return m[1];
+      return "/";
+    }
+    const API_BASE = getApiBase();
+
+    const state = {
+      page: "home",
+      user: null,
+      settings: {},
+      photoCount: 0,
+      // RSVP
+      rsvpCodeFromUrl: "",
+      rsvpInv: null,
+      rsvpSearch: "",
+      // Guest list
+      invitations: [],
+      summary: null,
+      evFilter: "all",
+      rsvpFilter: "all",
+      famFilter: "",
+      fuOnly: false,
+      searchQ: "",
+      openInvs: new Set(),
+      openGuests: new Set(),
+      // Photos
+      photos: [],
+      canModeratePhotos: false,
+      photoFilter: "all",
+      // Admin
+      adminTab: "groups",
+      rbac: null,
+      auditLogs: [],
+    };
+
+    function api(path, opts = {}) {
+      const url = API_BASE + path.replace(/^\//, "");
+      return fetch(url, opts).then(async (r) => {
+        const text = await r.text();
+        let data = {};
+        try { data = text ? JSON.parse(text) : {}; } catch { data = { detail: text }; }
+        if (!r.ok) throw new Error(data.detail || `Error ${r.status}`);
+        return data;
+      });
+    }
 
     function esc(s) {
-      return String(s ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+      return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
     }
 
     function toast(msg) {
       const el = document.getElementById("toast");
       el.textContent = msg;
-      el.classList.add("show");
-      clearTimeout(el._t);
-      el._t = setTimeout(() => el.classList.remove("show"), 2000);
+      el.style.display = "block";
+      clearTimeout(toast._t);
+      toast._t = setTimeout(() => { el.style.display = "none"; }, 2800);
     }
 
-    async function checkAuth() {
-      const r = await fetch("./api/auth/me");
-      const d = await r.json();
-      if (d.authenticated) {
-        document.getElementById("loginView").style.display = "none";
-        document.getElementById("appView").style.display = "block";
-        document.getElementById("userSub").textContent = `Signed in as ${d.user.username} · Auto-saves changes`;
-        document.getElementById("auditBtn").style.display = d.user.role === "admin" ? "inline-flex" : "none";
-        document.getElementById("logoutBtn").style.display = d.user.via === "login" ? "inline-flex" : "none";
-        await loadData();
+    function perms() {
+      return (state.user && state.user.permissions) || {};
+    }
+
+    function allowedPages() {
+      const p = perms();
+      const pages = [
+        { id: "home", label: "Home", ico: "✨" },
+        { id: "rsvp", label: "RSVP", ico: "💌" },
+        { id: "photos", label: "Photos", ico: "📸" },
+      ];
+      if (p.can_view_guests) pages.push({ id: "guests", label: "Guest List", ico: "📋" });
+      if (p.can_manage_users || p.can_view_audit) pages.push({ id: "admin", label: "Admin", ico: "🛡️" });
+      return pages;
+    }
+
+    function renderNav() {
+      const pages = allowedPages();
+      document.getElementById("desktop-nav").innerHTML = pages.map(p =>
+        `<button class="nav-btn ${state.page === p.id ? "active" : ""}" onclick="goPage('${p.id}')">${p.ico} ${p.label}</button>`
+      ).join("");
+      document.getElementById("bottom-nav").innerHTML = pages.map(p =>
+        `<button class="bnav-btn ${state.page === p.id ? "active" : ""}" onclick="goPage('${p.id}')"><span class="ico">${p.ico}</span><span>${p.label}</span></button>`
+      ).join("");
+
+      const authEl = document.getElementById("auth-bar");
+      if (state.user && state.user.authenticated) {
+        const grp = perms().group_name || state.user.role;
+        const logoutBtn = state.user.via === "ingress" ? "" : `<button class="btn btn-sm" onclick="doLogout()">Sign Out</button>`;
+        authEl.innerHTML = `<span class="pill pill-gold">${esc(state.user.display_name)} • ${esc(grp)}</span>${logoutBtn}`;
       } else {
-        document.getElementById("appView").style.display = "none";
-        document.getElementById("loginView").style.display = "flex";
+        authEl.innerHTML = `<button class="btn btn-sm" onclick="openLoginModal()">Sign In</button>`;
       }
     }
 
-    async function doLogin(e) {
-      e.preventDefault();
-      document.getElementById("loginErr").style.display = "none";
-      const r = await fetch("./api/auth/login", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          username: document.getElementById("lUser").value,
-          password: document.getElementById("lPass").value,
-        }),
-      });
-      if (r.ok) {
-        checkAuth();
+    async function goPage(id) {
+      state.page = id;
+      renderNav();
+      if (id === "guests") await loadInvitations();
+      else if (id === "photos") await loadPhotos();
+      else if (id === "admin") await loadAdmin();
+      renderPage();
+    }
+
+    function countdownParts(dateStr) {
+      const target = new Date((dateStr || "2027-08-07") + "T16:00:00Z");
+      const diff = Math.max(0, target - new Date());
+      const days = Math.floor(diff / 86400000);
+      const hrs = Math.floor((diff % 86400000) / 3600000);
+      const mins = Math.floor((diff % 3600000) / 60000);
+      return { days, hrs, mins };
+    }
+
+    function rsvpPill(status) {
+      const s = (status || "pending").toLowerCase();
+      if (s === "attending") return `<span class="pill pill-green">Attending</span>`;
+      if (s === "declined") return `<span class="pill pill-red">Declined</span>`;
+      if (s === "maybe") return `<span class="pill pill-blue">Maybe</span>`;
+      return `<span class="pill pill-yellow">Pending</span>`;
+    }
+
+    // ---------- Render Pages ----------
+
+    function renderHome() {
+      const s = state.settings || {};
+      const cd = countdownParts(s.lebanon_date);
+      return `
+        <section class="card hero">
+          <div class="eyebrow">Together With Their Families</div>
+          <h1>${esc(s.couple_names || "Micho & Gigi")}</h1>
+          <div class="muted">${esc(s.lebanon_date || "2027-08-07")} • ${esc(s.lebanon_location || "Lebanon")}</div>
+          <div class="countdown">
+            <div class="cd-box"><div class="cd-val">${cd.days}</div><div class="cd-lbl">Days</div></div>
+            <div class="cd-box"><div class="cd-val">${cd.hrs}</div><div class="cd-lbl">Hours</div></div>
+            <div class="cd-box"><div class="cd-val">${cd.mins}</div><div class="cd-lbl">Minutes</div></div>
+          </div>
+          <div class="row" style="justify-content:center">
+            <button class="btn btn-primary" onclick="goPage('rsvp')">💌 RSVP Now</button>
+            <button class="btn" onclick="goPage('photos')">📸 Wedding Photos (${state.photoCount})</button>
+            ${perms().can_view_guests ? `<button class="btn btn-blue" onclick="goPage('guests')">📋 Manage Guest List</button>` : ""}
+          </div>
+        </section>
+
+        <div class="grid-2">
+          <div class="card">
+            <div class="between" style="margin-bottom:6px">
+              <span class="pill pill-gold">🇱🇧 Event 1</span>
+              <span class="small muted">${esc(s.lebanon_date || "August 7, 2027")}</span>
+            </div>
+            <h3 style="margin:6px 0">${esc(s.lebanon_title || "Lebanon Wedding")}</h3>
+            <p class="muted" style="margin:0;line-height:1.5">${esc(s.lebanon_details || "")}</p>
+          </div>
+          <div class="card">
+            <div class="between" style="margin-bottom:6px">
+              <span class="pill pill-blue">🇺🇸 Event 2</span>
+              <span class="small muted">${esc(s.cleveland_date || "Date TBD")}</span>
+            </div>
+            <h3 style="margin:6px 0">${esc(s.cleveland_title || "Cleveland Reception")}</h3>
+            <p class="muted" style="margin:0;line-height:1.5">${esc(s.cleveland_details || "")}</p>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderRsvp() {
+      const s = state.settings || {};
+      const inv = state.rsvpInv;
+      const waNum = (s.whatsapp_number || "").replace(/\D+/g, "");
+      const smsNum = (s.sms_number || "").replace(/[^\d+]/g, "");
+
+      let body = `
+        <div class="card">
+          <h2 style="margin:0 0 6px">💌 Find Your Invitation</h2>
+          <p class="muted" style="margin:0 0 12px">Scan your QR code, or enter your 6-character RSVP code, phone number, or full name.</p>
+          <div class="row">
+            <input id="rsvp-q" class="input" style="flex:1;min-width:180px" placeholder="RSVP code, phone number, or full name..." value="${esc(state.rsvpSearch)}" onkeydown="if(event.key==='Enter') lookupRsvp()" />
+            <button class="btn btn-primary" onclick="lookupRsvp()">Find Invite</button>
+          </div>
+          ${(waNum || smsNum) ? `
+            <div class="row" style="margin-top:12px">
+              <span class="small muted">Prefer to message us?</span>
+              ${waNum ? `<a class="btn btn-sm" target="_blank" href="https://wa.me/${waNum}?text=${encodeURIComponent("Hi Micho & Gigi! I'd like to RSVP for the wedding.")}">💬 WhatsApp RSVP</a>` : ""}
+              ${smsNum ? `<a class="btn btn-sm" href="sms:${smsNum}?body=${encodeURIComponent("Hi Micho & Gigi! I'd like to RSVP for the wedding.")}">📱 SMS RSVP</a>` : ""}
+            </div>
+          ` : ""}
+        </div>
+      `;
+
+      if (inv) {
+        body += `
+          <div class="card">
+            <div class="between" style="margin-bottom:12px">
+              <div>
+                <div class="small muted">Invitation</div>
+                <h3 style="margin:2px 0">${esc(inv.invitation_name)}</h3>
+              </div>
+              <span class="pill pill-gold">Code: ${esc(inv.rsvp_code)}</span>
+            </div>
+            ${inv.guests.map((g, i) => `
+              <div class="card" style="background:var(--bg);margin-bottom:10px">
+                <div class="between" style="margin-bottom:8px">
+                  <strong>${esc((g.first_name + " " + g.last_name).trim() || ("Guest #" + (i+1)))}</strong>
+                  <div class="row">
+                    <label class="small muted"><input type="checkbox" id="rsvp-diet-${g.id}" ${g.dietary_restrictions ? "checked" : ""}/> Dietary</label>
+                    <label class="small muted"><input type="checkbox" id="rsvp-child-${g.id}" ${g.child_under_8 ? "checked" : ""}/> Child &lt;8</label>
+                  </div>
+                </div>
+                <div class="field-grid">
+                  ${g.lebanon_invited ? `
+                    <div>
+                      <label class="field-lbl">🇱🇧 Lebanon Wedding (${esc(s.lebanon_date || "Aug 7, 2027")})</label>
+                      <select class="input" id="rsvp-leb-${g.id}">
+                        <option value="pending" ${g.lebanon_rsvp === "pending" ? "selected" : ""}>Pending</option>
+                        <option value="attending" ${g.lebanon_rsvp === "attending" ? "selected" : ""}>✅ Attending</option>
+                        <option value="declined" ${g.lebanon_rsvp === "declined" ? "selected" : ""}>❌ Unable to Attend</option>
+                        <option value="maybe" ${g.lebanon_rsvp === "maybe" ? "selected" : ""}>🤔 Maybe</option>
+                      </select>
+                    </div>
+                  ` : ""}
+                  ${g.cleveland_invited ? `
+                    <div>
+                      <label class="field-lbl">🇺🇸 Cleveland Reception</label>
+                      <select class="input" id="rsvp-cle-${g.id}">
+                        <option value="pending" ${g.cleveland_rsvp === "pending" ? "selected" : ""}>Pending</option>
+                        <option value="attending" ${g.cleveland_rsvp === "attending" ? "selected" : ""}>✅ Attending</option>
+                        <option value="declined" ${g.cleveland_rsvp === "declined" ? "selected" : ""}>❌ Unable to Attend</option>
+                        <option value="maybe" ${g.cleveland_rsvp === "maybe" ? "selected" : ""}>🤔 Maybe</option>
+                      </select>
+                    </div>
+                  ` : ""}
+                </div>
+                <div style="margin-top:8px">
+                  <input class="input" id="rsvp-notes-${g.id}" placeholder="Dietary notes or message (optional)..." value="${esc(g.notes || "")}" />
+                </div>
+              </div>
+            `).join("")}
+            <button class="btn btn-primary" style="width:100%;justify-content:center;padding:12px" onclick="submitPublicRsvp()">Save RSVP</button>
+          </div>
+        `;
+      }
+      return body;
+    }
+
+    function renderPhotos() {
+      const f = state.photoFilter;
+      const items = state.photos.filter(p => f === "all" || p.event === f);
+      return `
+        <div class="card">
+          <h2 style="margin:0 0 6px">📸 Share Wedding Photos &amp; Videos</h2>
+          <p class="muted" style="margin:0 0 12px">Upload straight from your phone camera roll — no app or account required.</p>
+          <div class="field-grid" style="margin-bottom:10px">
+            <div>
+              <label class="field-lbl">Event Album</label>
+              <select id="up-event" class="input">
+                <option value="lebanon">🇱🇧 Lebanon Wedding (Aug 7, 2027)</option>
+                <option value="cleveland">🇺🇸 Cleveland Reception</option>
+              </select>
+            </div>
+            <div>
+              <label class="field-lbl">Your Name (optional)</label>
+              <input id="up-name" class="input" placeholder="e.g. Cousin Patrick" value="${esc(state.user && state.user.authenticated ? state.user.display_name : "")}" />
+            </div>
+          </div>
+          <div class="field-grid" style="margin-bottom:10px">
+            <div>
+              <label class="field-lbl">Photo or Video (up to 60 MB)</label>
+              <input id="up-file" type="file" accept="image/*,video/*" class="input" />
+            </div>
+            <div>
+              <label class="field-lbl">Caption (optional)</label>
+              <input id="up-caption" class="input" placeholder="Zaffe, first dance, group shot..." />
+            </div>
+          </div>
+          <button class="btn btn-primary" onclick="uploadPhoto()">⬆️ Upload Photo / Video</button>
+        </div>
+
+        <div class="between" style="margin-bottom:10px">
+          <div class="row">
+            <button class="btn btn-sm ${f === "all" ? "btn-primary" : ""}" onclick="state.photoFilter='all';renderPage()">All (${state.photos.length})</button>
+            <button class="btn btn-sm ${f === "lebanon" ? "btn-primary" : ""}" onclick="state.photoFilter='lebanon';renderPage()">🇱🇧 Lebanon</button>
+            <button class="btn btn-sm ${f === "cleveland" ? "btn-primary" : ""}" onclick="state.photoFilter='cleveland';renderPage()">🇺🇸 Cleveland</button>
+          </div>
+        </div>
+
+        ${items.length === 0 ? `<div class="card muted" style="text-align:center;padding:32px">No photos or videos uploaded yet — be the first to share a memory!</div>` : `
+          <div class="gallery">
+            ${items.map(m => `
+              <div class="media-card">
+                ${m.media_type === "video"
+                  ? `<video src="${API_BASE}${esc(m.url)}" controls playsinline preload="metadata"></video>`
+                  : `<a href="${API_BASE}${esc(m.url)}" target="_blank"><img src="${API_BASE}${esc(m.url)}" loading="lazy" alt="${esc(m.caption || m.original_name)}" /></a>`}
+                <div style="padding:10px">
+                  <div class="between">
+                    <strong class="small">${esc(m.uploader_name)}</strong>
+                    <span class="pill">${m.event === "cleveland" ? "🇺🇸 CLE" : "🇱🇧 LB"}</span>
+                  </div>
+                  ${m.caption ? `<div class="small muted" style="margin-top:4px">${esc(m.caption)}</div>` : ""}
+                  ${state.canModeratePhotos ? `
+                    <div class="row" style="margin-top:8px">
+                      <button class="btn btn-sm" onclick="moderatePhoto(${m.id}, ${m.approved ? "false" : "true"})">${m.approved ? "Hide" : "Approve"}</button>
+                      <button class="btn btn-sm btn-danger" onclick="deletePhoto(${m.id})">Delete</button>
+                    </div>
+                  ` : ""}
+                </div>
+              </div>
+            `).join("")}
+          </div>
+        `}
+      `;
+    }
+
+    function renderGuests() {
+      const s = state.summary || {};
+      const p = perms();
+      const canEdit = !!p.can_edit_guests;
+      const canDel = !!p.can_delete_guests;
+      const fams = s.families || [];
+
+      return `
+        <div class="grid-3" style="margin-bottom:12px">
+          <div class="kpi">
+            <div class="kpi-title">🇱🇧 Lebanon (Aug 7, 2027)</div>
+            <div class="kpi-num">${s.lebanon_invited || 0} <span class="small muted">invited</span></div>
+            <div class="kpi-sub"><span style="color:var(--success)">${s.lebanon_attending || 0} Yes</span> • ${s.lebanon_pending || 0} Pending • ${s.lebanon_declined || 0} No</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-title">🇺🇸 Cleveland Reception</div>
+            <div class="kpi-num">${s.cleveland_invited || 0} <span class="small muted">invited</span></div>
+            <div class="kpi-sub"><span style="color:var(--success)">${s.cleveland_attending || 0} Yes</span> • ${s.cleveland_pending || 0} Pending • 🔁 ${s.overlap_guests || 0} Overlap</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-title">Totals &amp; Flags</div>
+            <div class="kpi-num">${s.total_guests || 0} <span class="small muted">in ${s.total_invitations || 0} invites</span></div>
+            <div class="kpi-sub">👶 ${s.total_children || 0} Under 8 • 🥗 ${s.total_dietary || 0} Dietary • ⚠️ ${s.followup_count || 0} Follow-up</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="between" style="margin-bottom:10px">
+            <div class="scroll-row">
+              <button class="btn btn-sm ${state.evFilter === "all" ? "btn-primary" : ""}" onclick="state.evFilter='all';loadInvitations()">All Events</button>
+              <button class="btn btn-sm ${state.evFilter === "lebanon" ? "btn-primary" : ""}" onclick="state.evFilter='lebanon';loadInvitations()">🇱🇧 Lebanon</button>
+              <button class="btn btn-sm ${state.evFilter === "cleveland" ? "btn-primary" : ""}" onclick="state.evFilter='cleveland';loadInvitations()">🇺🇸 Cleveland</button>
+              <button class="btn btn-sm ${state.evFilter === "both" ? "btn-primary" : ""}" onclick="state.evFilter='both';loadInvitations()">🔁 Both (Overlap)</button>
+            </div>
+            <div class="row">
+              ${canEdit ? `<button class="btn btn-sm btn-primary" onclick="openAddInvModal()">+ Add Invitation</button>` : ""}
+              ${canEdit ? `<button class="btn btn-sm" onclick="addFamilyPrompt()">+ Group</button>` : ""}
+              <a class="btn btn-sm" href="${API_BASE}api/export.csv" target="_blank">⬇️ CSV</a>
+            </div>
+          </div>
+
+          <div class="row">
+            <input class="input" style="flex:2;min-width:170px" placeholder="Search name, phone, address, table, code..." value="${esc(state.searchQ)}" oninput="state.searchQ=this.value;debouncedLoadInv()" />
+            <select class="input" style="flex:1;min-width:130px" onchange="state.famFilter=this.value;loadInvitations()">
+              <option value="">All Families</option>
+              ${fams.map(f => `<option value="${esc(f)}" ${state.famFilter === f ? "selected" : ""}>${esc(f)}</option>`).join("")}
+            </select>
+            <select class="input" style="flex:1;min-width:120px" onchange="state.rsvpFilter=this.value;loadInvitations()">
+              <option value="all" ${state.rsvpFilter === "all" ? "selected" : ""}>All RSVPs</option>
+              <option value="attending" ${state.rsvpFilter === "attending" ? "selected" : ""}>Attending</option>
+              <option value="pending" ${state.rsvpFilter === "pending" ? "selected" : ""}>Pending</option>
+              <option value="declined" ${state.rsvpFilter === "declined" ? "selected" : ""}>Declined</option>
+              <option value="maybe" ${state.rsvpFilter === "maybe" ? "selected" : ""}>Maybe</option>
+            </select>
+            <label class="btn btn-sm" style="cursor:pointer"><input type="checkbox" ${state.fuOnly ? "checked" : ""} onchange="state.fuOnly=this.checked;loadInvitations()"/> Follow-Up</label>
+          </div>
+          <div class="small muted" style="margin-top:8px">Showing ${s.filtered_invitations || 0} invitations (${s.filtered_guests || 0} guests)</div>
+        </div>
+
+        ${state.invitations.map(inv => renderInvCard(inv, fams, canEdit, canDel)).join("")}
+      `;
+    }
+
+    function renderInvCard(inv, fams, canEdit, canDel) {
+      const open = state.openInvs.has(inv.id);
+      const anyGuestOpen = inv.guests.some(g => state.openGuests.has(g.id));
+      return `
+        <div class="inv-card">
+          <div class="inv-head" onclick="toggleInv(${inv.id})">
+            <div style="min-width:0">
+              <div class="row">
+                <strong>${esc(inv.invitation_name)}</strong>
+                <span class="pill pill-gold" onclick="event.stopPropagation();${canEdit ? `editInvFamily(${inv.id}, '${esc(inv.family)}')` : ""}" title="${canEdit ? "Click to change family/group" : ""}">${esc(inv.family)}</span>
+                <span class="pill">${inv.guest_count} guests</span>
+                ${inv.lebanon_invited ? `<span class="pill">🇱🇧</span>` : ""}
+                ${inv.cleveland_invited ? `<span class="pill pill-blue">🇺🇸</span>` : ""}
+                ${inv.has_followup ? `<span class="pill pill-red">Follow-Up</span>` : ""}
+              </div>
+              <div class="small muted" style="margin-top:3px">${inv.address ? esc(inv.address) + " • " : ""}Code: ${esc(inv.rsvp_code)}</div>
+            </div>
+            <span class="muted">${open ? "▲" : "▼"}</span>
+          </div>
+
+          ${open ? `
+            <div class="inv-body">
+              <div class="field-grid" style="margin-bottom:10px">
+                <div>
+                  <label class="field-lbl">Name on Invitation</label>
+                  <input class="input" ${canEdit ? "" : "disabled"} value="${esc(inv.invitation_name)}" onchange="saveInv(${inv.id}, {invitation_name: this.value})" />
+                </div>
+                <div>
+                  <label class="field-lbl">Invitation Address (Parent Level)</label>
+                  <input class="input" ${canEdit ? "" : "disabled"} placeholder="Street, City, Country..." value="${esc(inv.address || "")}" onchange="saveInv(${inv.id}, {address: this.value})" />
+                </div>
+              </div>
+
+              <div class="between" style="margin-bottom:10px">
+                <div class="row">
+                  <label class="btn btn-sm"><input type="checkbox" ${canEdit ? "" : "disabled"} ${inv.lebanon_invited ? "checked" : ""} onchange="saveInv(${inv.id}, {lebanon_invited: this.checked})"/> 🇱🇧 Lebanon</label>
+                  <label class="btn btn-sm"><input type="checkbox" ${canEdit ? "" : "disabled"} ${inv.cleveland_invited ? "checked" : ""} onchange="saveInv(${inv.id}, {cleveland_invited: this.checked})"/> 🇺🇸 Cleveland</label>
+                  <button class="btn btn-sm" onclick="toggleAllGuests(${inv.id}, ${!anyGuestOpen})">${anyGuestOpen ? "Collapse Guests" : "Expand Guests"}</button>
+                </div>
+                <div class="row">
+                  <button class="btn btn-sm" onclick="openShareModal(${inv.id})">📱 QR &amp; WhatsApp</button>
+                  ${canEdit ? `<button class="btn btn-sm btn-primary" onclick="addGuest(${inv.id})">+ Guest</button>` : ""}
+                  ${canDel ? `<button class="btn btn-sm btn-danger" onclick="deleteInv(${inv.id})">Delete</button>` : ""}
+                </div>
+              </div>
+
+              ${inv.guests.map((g, idx) => renderGuestRow(inv, g, idx + 1, canEdit)).join("")}
+            </div>
+          ` : ""}
+        </div>
+      `;
+    }
+
+    function renderGuestRow(inv, g, num, canEdit) {
+      const open = state.openGuests.has(g.id);
+      const fullName = `${g.first_name || ""} ${g.last_name || ""}`.trim();
+      return `
+        <div class="guest-box">
+          <div class="guest-head" onclick="toggleGuest(${g.id})">
+            <div class="row">
+              <strong>Guest #${num} — ${esc(fullName || "Unnamed")}</strong>
+              ${inv.lebanon_invited && g.lebanon_invited ? `<span class="small muted">🇱🇧</span>${rsvpPill(g.lebanon_rsvp)}` : ""}
+              ${inv.cleveland_invited && g.cleveland_invited ? `<span class="small muted">🇺🇸</span>${rsvpPill(g.cleveland_rsvp)}` : ""}
+              ${g.dietary_restrictions ? `<span class="pill pill-yellow">Dietary</span>` : ""}
+              ${g.child_under_8 ? `<span class="pill pill-blue">Child &lt;8</span>` : ""}
+              ${g.has_followup ? `<span class="pill pill-red">Follow-Up</span>` : ""}
+            </div>
+            <span class="muted small">${open ? "▲" : "▼"}</span>
+          </div>
+
+          ${open ? `
+            <div class="guest-body">
+              <div class="field-grid">
+                <div><label class="field-lbl">First Name</label><input class="input" ${canEdit ? "" : "disabled"} value="${esc(g.first_name)}" onchange="saveGuest(${g.id}, {first_name: this.value})" /></div>
+                <div><label class="field-lbl">Last Name</label><input class="input" ${canEdit ? "" : "disabled"} value="${esc(g.last_name)}" onchange="saveGuest(${g.id}, {last_name: this.value})" /></div>
+                <div><label class="field-lbl">Phone Number (WhatsApp / SMS)</label><input class="input" ${canEdit ? "" : "disabled"} value="${esc(g.phone)}" onchange="saveGuest(${g.id}, {phone: this.value})" /></div>
+                <div><label class="field-lbl">Email</label><input class="input" ${canEdit ? "" : "disabled"} value="${esc(g.email)}" onchange="saveGuest(${g.id}, {email: this.value})" /></div>
+              </div>
+
+              <div class="grid-2" style="margin-top:10px">
+                <div class="card" style="margin:0;padding:10px">
+                  <div class="between" style="margin-bottom:6px">
+                    <label class="small"><strong>🇱🇧 Lebanon Wedding</strong></label>
+                    <label class="small muted"><input type="checkbox" ${canEdit ? "" : "disabled"} ${g.lebanon_invited ? "checked" : ""} onchange="saveGuest(${g.id}, {lebanon_invited: this.checked})"/> Invited</label>
+                  </div>
+                  <div class="field-grid">
+                    <select class="input" ${canEdit ? "" : "disabled"} onchange="saveGuest(${g.id}, {lebanon_rsvp: this.value})">
+                      ${["pending", "attending", "declined", "maybe"].map(v => `<option value="${v}" ${g.lebanon_rsvp === v ? "selected" : ""}>${v.toUpperCase()}</option>`).join("")}
+                    </select>
+                    <input class="input" ${canEdit ? "" : "disabled"} placeholder="Lebanon Table #" value="${esc(g.lebanon_table || "")}" onchange="saveGuest(${g.id}, {lebanon_table: this.value})" />
+                  </div>
+                </div>
+                <div class="card" style="margin:0;padding:10px">
+                  <div class="between" style="margin-bottom:6px">
+                    <label class="small"><strong>🇺🇸 Cleveland Reception</strong></label>
+                    <label class="small muted"><input type="checkbox" ${canEdit ? "" : "disabled"} ${g.cleveland_invited ? "checked" : ""} onchange="saveGuest(${g.id}, {cleveland_invited: this.checked})"/> Invited</label>
+                  </div>
+                  <div class="field-grid">
+                    <select class="input" ${canEdit ? "" : "disabled"} onchange="saveGuest(${g.id}, {cleveland_rsvp: this.value})">
+                      ${["pending", "attending", "declined", "maybe"].map(v => `<option value="${v}" ${g.cleveland_rsvp === v ? "selected" : ""}>${v.toUpperCase()}</option>`).join("")}
+                    </select>
+                    <input class="input" ${canEdit ? "" : "disabled"} placeholder="Cleveland Table #" value="${esc(g.cleveland_table || "")}" onchange="saveGuest(${g.id}, {cleveland_table: this.value})" />
+                  </div>
+                </div>
+              </div>
+
+              <div class="field-grid" style="margin-top:10px">
+                <div><label class="field-lbl">Notes</label><input class="input" ${canEdit ? "" : "disabled"} value="${esc(g.notes)}" onchange="saveGuest(${g.id}, {notes: this.value})" /></div>
+                <div><label class="field-lbl">Follow-Up (auto-flags when non-empty)</label><input class="input" ${canEdit ? "" : "disabled"} value="${esc(g.follow_up)}" onchange="saveGuest(${g.id}, {follow_up: this.value})" /></div>
+              </div>
+
+              <div class="between" style="margin-top:10px">
+                <div class="row">
+                  <label class="btn btn-sm"><input type="checkbox" ${canEdit ? "" : "disabled"} ${g.dietary_restrictions ? "checked" : ""} onchange="saveGuest(${g.id}, {dietary_restrictions: this.checked})"/> Dietary Restrictions</label>
+                  <label class="btn btn-sm"><input type="checkbox" ${canEdit ? "" : "disabled"} ${g.child_under_8 ? "checked" : ""} onchange="saveGuest(${g.id}, {child_under_8: this.checked})"/> Child Under 8</label>
+                </div>
+                ${canEdit ? `<button class="btn btn-sm btn-danger" onclick="deleteGuest(${g.id})">Remove Guest</button>` : ""}
+              </div>
+            </div>
+          ` : ""}
+        </div>
+      `;
+    }
+
+    function renderAdmin() {
+      const t = state.adminTab;
+      const r = state.rbac || { groups: [], users: [], families: [], settings: {} };
+      let content = "";
+
+      if (t === "groups") {
+        content = `
+          <div class="card">
+            <div class="between" style="margin-bottom:10px">
+              <div><strong>🛡️ User Groups (RBAC)</strong><div class="small muted">Higher groups automatically inherit all Guest features.</div></div>
+              <button class="btn btn-sm btn-primary" onclick="openGroupModal()">+ New Group</button>
+            </div>
+            ${r.groups.map(g => `
+              <div class="card" style="background:var(--bg);margin-bottom:8px">
+                <div class="between">
+                  <div>
+                    <strong>${esc(g.name)}</strong>
+                    ${g.is_admin ? `<span class="pill pill-gold">Admin</span>` : `<span class="pill pill-green">Families: ${esc((g.allowed_families || ["*"]).join(", "))}</span>`}
+                    <span class="pill">${esc(g.allowed_events || "both")}</span>
+                  </div>
+                  <div class="row">
+                    <button class="btn btn-sm" onclick="openGroupModal(${g.id})">Edit</button>
+                    ${g.name !== "Admins" ? `<button class="btn btn-sm btn-danger" onclick="deleteGroup(${g.id})">Delete</button>` : ""}
+                  </div>
+                </div>
+                <div class="small muted" style="margin-top:6px">${esc(g.description || "")}</div>
+                <div class="row" style="margin-top:6px">
+                  ${g.can_view_guests ? `<span class="pill">View Guests</span>` : ""}
+                  ${g.can_edit_guests ? `<span class="pill">Edit RSVPs/Guests</span>` : ""}
+                  ${g.can_delete_guests ? `<span class="pill">Delete Invites</span>` : ""}
+                  ${g.can_send_invites ? `<span class="pill">QR/WhatsApp</span>` : ""}
+                  ${g.can_moderate_photos ? `<span class="pill">Mod Photos</span>` : ""}
+                  ${g.can_view_audit ? `<span class="pill">Audit Log</span>` : ""}
+                  ${g.can_manage_users ? `<span class="pill">Manage Users</span>` : ""}
+                </div>
+              </div>
+            `).join("")}
+          </div>
+        `;
+      } else if (t === "users") {
+        content = `
+          <div class="card">
+            <div class="between" style="margin-bottom:10px">
+              <div><strong>👥 Individual Family &amp; Helper Accounts</strong><div class="small muted">Give each parent, sister, or brother their own login for per-person Audit Log tracking.</div></div>
+              <button class="btn btn-sm btn-primary" onclick="openUserModal()">+ Add User</button>
+            </div>
+            ${r.users.length === 0 ? `<div class="muted small">No in-app users yet. Add individual accounts here (HA options.json users like Dib also remain active).</div>` : r.users.map(u => `
+              <div class="card" style="background:var(--bg);margin-bottom:8px">
+                <div class="between">
+                  <div>
+                    <strong>${esc(u.display_name)}</strong> <span class="small muted">@${esc(u.username)}</span>
+                    <span class="pill pill-blue">${esc(u.group_name)}</span>
+                    ${u.active ? `<span class="pill pill-green">Active</span>` : `<span class="pill pill-red">Disabled</span>`}
+                  </div>
+                  <div class="row">
+                    <button class="btn btn-sm" onclick="openUserModal(${u.id})">Edit</button>
+                    <button class="btn btn-sm btn-danger" onclick="deleteUser(${u.id})">Delete</button>
+                  </div>
+                </div>
+              </div>
+            `).join("")}
+          </div>
+        `;
+      } else if (t === "settings") {
+        const s = r.settings || {};
+        content = `
+          <div class="card">
+            <h3 style="margin:0 0 12px">⚙️ Wedding Website &amp; RSVP Settings</h3>
+            <div class="field-grid">
+              <div><label class="field-lbl">Couple Names</label><input id="set-couple" class="input" value="${esc(s.couple_names)}" /></div>
+              <div><label class="field-lbl">Primary URL (used in QR Codes)</label><input id="set-url" class="input" value="${esc(s.primary_url)}" /></div>
+              <div><label class="field-lbl">Lebanon Wedding Date (YYYY-MM-DD)</label><input id="set-leb-date" class="input" value="${esc(s.lebanon_date)}" /></div>
+              <div><label class="field-lbl">Cleveland Reception Date</label><input id="set-cle-date" class="input" value="${esc(s.cleveland_date)}" /></div>
+              <div><label class="field-lbl">WhatsApp RSVP Number (with country code)</label><input id="set-wa" class="input" placeholder="e.g. 12165551234" value="${esc(s.whatsapp_number)}" /></div>
+              <div><label class="field-lbl">SMS RSVP Number</label><input id="set-sms" class="input" placeholder="e.g. +12165551234" value="${esc(s.sms_number)}" /></div>
+            </div>
+            <div style="margin-top:10px"><label class="field-lbl">Lebanon Event Details</label><textarea id="set-leb-det" class="input" rows="2">${esc(s.lebanon_details)}</textarea></div>
+            <div style="margin-top:10px"><label class="field-lbl">Cleveland Reception Details</label><textarea id="set-cle-det" class="input" rows="2">${esc(s.cleveland_details)}</textarea></div>
+            <div style="margin-top:10px"><label class="small"><input type="checkbox" id="set-auto-photo" ${s.auto_approve_photos === "1" ? "checked" : ""}/> Auto-approve guest photo/video uploads</label></div>
+            <button class="btn btn-primary" style="margin-top:12px" onclick="saveSettings()">Save Settings</button>
+          </div>
+        `;
       } else {
-        document.getElementById("loginErr").style.display = "block";
+        content = `
+          <div class="card">
+            <h3 style="margin:0 0 10px">📜 Background Audit Log</h3>
+            ${state.auditLogs.length === 0 ? `<div class="muted small">No activity logged yet.</div>` : state.auditLogs.map(l => `
+              <div style="border-bottom:1px solid var(--border);padding:8px 0;font-size:12px">
+                <div class="between">
+                  <span><strong style="color:var(--accent)">${esc(l.username)}</strong> — ${esc(l.summary)}</span>
+                  <span class="muted">${esc(new Date(l.timestamp).toLocaleString())}</span>
+                </div>
+                ${l.details ? `<div class="muted" style="margin-top:2px">${esc(l.details)}</div>` : ""}
+              </div>
+            `).join("")}
+          </div>
+        `;
+      }
+
+      return `
+        <div class="scroll-row" style="margin-bottom:12px">
+          <button class="btn btn-sm ${t === "groups" ? "btn-primary" : ""}" onclick="state.adminTab='groups';renderPage()">🛡️ User Groups</button>
+          <button class="btn btn-sm ${t === "users" ? "btn-primary" : ""}" onclick="state.adminTab='users';renderPage()">👥 Users</button>
+          <button class="btn btn-sm ${t === "settings" ? "btn-primary" : ""}" onclick="state.adminTab='settings';renderPage()">⚙️ Site Settings</button>
+          <button class="btn btn-sm ${t === "audit" ? "btn-primary" : ""}" onclick="state.adminTab='audit';loadAudit().then(renderPage)">📜 Audit Log</button>
+        </div>
+        ${content}
+      `;
+    }
+
+    function renderPage() {
+      const el = document.getElementById("app");
+      if (state.page === "home") el.innerHTML = renderHome();
+      else if (state.page === "rsvp") el.innerHTML = renderRsvp();
+      else if (state.page === "photos") el.innerHTML = renderPhotos();
+      else if (state.page === "guests") el.innerHTML = renderGuests();
+      else if (state.page === "admin") el.innerHTML = renderAdmin();
+    }
+
+    // ---------- Data Loaders & Actions ----------
+
+    async function boot() {
+      try {
+        const res = await api("api/public/site");
+        state.settings = res.settings || {};
+        state.photoCount = res.photo_count || 0;
+        state.user = res.user;
+        document.getElementById("brand-title").textContent = state.settings.couple_names || "Micho & Gigi";
+        document.getElementById("brand-sub").textContent = `${state.settings.lebanon_date || "Aug 7, 2027"} • ${state.settings.lebanon_location || "Lebanon"}`;
+
+        // Check if visited via /r/CODE QR link
+        const m = window.location.pathname.match(/\/r\/([A-Za-z0-9]+)/);
+        if (m) {
+          state.rsvpCodeFromUrl = m[1].toUpperCase();
+          state.rsvpSearch = state.rsvpCodeFromUrl;
+          state.page = "rsvp";
+          renderNav();
+          await lookupRsvp(state.rsvpCodeFromUrl);
+          return;
+        }
+        // If opened inside HA Ingress, default straight to Guest List for convenience
+        if (state.user && state.user.via === "ingress") {
+          state.page = "guests";
+          renderNav();
+          await loadInvitations();
+          renderPage();
+          return;
+        }
+        renderNav();
+        renderPage();
+      } catch (e) {
+        toast(e.message);
       }
     }
 
-    async function doLogout() {
-      await fetch("./api/auth/logout", { method: "POST" });
-      checkAuth();
-    }
-
-    function debouncedLoad() {
-      clearTimeout(LOAD_TIMER);
-      LOAD_TIMER = setTimeout(loadData, 180);
-    }
-
-    async function loadData() {
-      const p = new URLSearchParams();
-      if (SELECTED_FAM) p.set("family", SELECTED_FAM);
-      if (FOLLOWUP_ONLY) p.set("followup_only", "true");
-      const q = document.getElementById("qSearch").value.trim();
-      if (q) p.set("q", q);
-      const r = await fetch(`./api/invitations?${p.toString()}`);
-      if (r.status === 401) { checkAuth(); return; }
-      DATA = await r.json();
-      renderSummary();
-      renderList();
-    }
-
-    function renderSummary() {
-      const s = DATA.summary || {};
-      const isFiltered = Boolean(SELECTED_FAM || FOLLOWUP_ONLY || document.getElementById("qSearch").value.trim());
-      document.getElementById("kpiGuests").textContent = isFiltered ? s.filtered_guests : s.total_guests;
-      document.getElementById("kpiGuestsSub").textContent = isFiltered ? `of ${s.total_guests} total` : "Auto-counted";
-      document.getElementById("kpiInvs").textContent = isFiltered ? s.filtered_invitations : s.total_invitations;
-      document.getElementById("kpiInvsSub").textContent = isFiltered ? `of ${s.total_invitations} total` : "Invitations";
-      document.getElementById("kpiSpecial").textContent = `${s.total_children ?? 0} / ${s.total_dietary ?? 0}`;
-      document.getElementById("kpiFu").textContent = s.followup_count ?? 0;
-      document.getElementById("kpiFuCard").classList.toggle("active", FOLLOWUP_ONLY);
-
-      const fams = s.by_family || [];
-      document.getElementById("famChips").innerHTML =
-        `<button class="chip ${!SELECTED_FAM ? "active" : ""}" onclick="setFamily('')">All (${s.total_guests || 0})</button>` +
-        fams.map(f => `
-          <button class="chip ${SELECTED_FAM === f.family ? "active" : ""}" onclick="setFamily('${esc(f.family).replace(/'/g,"\\'")}')">
-            ${esc(f.family)} (${f.guests})
-          </button>
-        `).join("") +
-        `<button class="chip add-fam" onclick="addNewFamily()">＋ Add Group</button>`;
-    }
-
-    function setFamily(fam) { SELECTED_FAM = fam; loadData(); }
-    function toggleFollowupFilter() { FOLLOWUP_ONLY = !FOLLOWUP_ONLY; loadData(); }
-
-    async function addNewFamily() {
-      const name = prompt("New Family / Group name:");
-      if (!name || !name.trim()) return;
-      const r = await fetch("./api/families", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: name.trim() }),
-      });
-      if (r.ok) {
-        toast(`Added group "${name.trim()}"`);
-        loadData();
+    async function lookupRsvp(forcedCode) {
+      const q = forcedCode || (document.getElementById("rsvp-q")?.value || "").trim();
+      state.rsvpSearch = q;
+      if (!q) return toast("Enter your RSVP code, phone number, or full name");
+      try {
+        const isCode = /^[A-Za-z0-9]{5,8}$/.test(q) && !/^\d+$/.test(q);
+        const param = isCode ? `code=${encodeURIComponent(q)}` : `q=${encodeURIComponent(q)}`;
+        const res = await api(`api/public/rsvp/lookup?${param}`);
+        state.rsvpInv = res.invitation;
+        renderPage();
+      } catch (e) {
+        state.rsvpInv = null;
+        renderPage();
+        toast(e.message);
       }
     }
 
-    function expandAllInvs(open) {
-      if (open) {
-        DATA.invitations.forEach(i => OPEN_INVS.add(i.id));
-        // Keep individual guests collapsed when expanding parents
-        OPEN_GUESTS.clear();
-      } else {
-        OPEN_INVS.clear();
-        OPEN_GUESTS.clear();
-      }
-      renderList();
+    async function submitPublicRsvp() {
+      const inv = state.rsvpInv;
+      if (!inv) return;
+      const guests = inv.guests.map(g => ({
+        id: g.id,
+        lebanon_rsvp: document.getElementById(`rsvp-leb-${g.id}`)?.value || g.lebanon_rsvp,
+        cleveland_rsvp: document.getElementById(`rsvp-cle-${g.id}`)?.value || g.cleveland_rsvp,
+        dietary_restrictions: !!document.getElementById(`rsvp-diet-${g.id}`)?.checked,
+        child_under_8: !!document.getElementById(`rsvp-child-${g.id}`)?.checked,
+        notes: document.getElementById(`rsvp-notes-${g.id}`)?.value || "",
+      }));
+      try {
+        await api("api/public/rsvp/submit", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ rsvp_code: inv.rsvp_code, guests }),
+        });
+        toast("🎉 Thank you! Your RSVP has been saved.");
+        await lookupRsvp(inv.rsvp_code);
+      } catch (e) { toast(e.message); }
+    }
+
+    let _debT;
+    function debouncedLoadInv() {
+      clearTimeout(_debT);
+      _debT = setTimeout(loadInvitations, 250);
+    }
+
+    async function loadInvitations() {
+      try {
+        const qs = new URLSearchParams();
+        if (state.famFilter) qs.set("family", state.famFilter);
+        if (state.evFilter && state.evFilter !== "all") qs.set("event", state.evFilter);
+        if (state.rsvpFilter && state.rsvpFilter !== "all") qs.set("rsvp", state.rsvpFilter);
+        if (state.fuOnly) qs.set("followup_only", "true");
+        if (state.searchQ.trim()) qs.set("q", state.searchQ.trim());
+        const res = await api(`api/invitations?${qs.toString()}`);
+        state.invitations = res.invitations || [];
+        state.summary = res.summary || {};
+        renderPage();
+      } catch (e) { toast(e.message); }
     }
 
     function toggleInv(id) {
-      if (OPEN_INVS.has(id)) {
-        OPEN_INVS.delete(id);
-      } else {
-        OPEN_INVS.add(id);
-        // Automatically ensure all individual guests under this parent start collapsed
-        const inv = DATA.invitations.find(i => i.id === id);
-        if (inv) inv.guests.forEach(g => OPEN_GUESTS.delete(g.id));
-      }
-      renderList();
+      if (state.openInvs.has(id)) state.openInvs.delete(id);
+      else state.openInvs.add(id);
+      renderPage();
     }
-
-    function toggleAllGuestsInInv(invId, expand) {
-      const inv = DATA.invitations.find(i => i.id === invId);
+    function toggleGuest(id) {
+      if (state.openGuests.has(id)) state.openGuests.delete(id);
+      else state.openGuests.add(id);
+      renderPage();
+    }
+    function toggleAllGuests(invId, expand) {
+      const inv = state.invitations.find(i => i.id === invId);
       if (!inv) return;
-      inv.guests.forEach(g => {
-        if (expand) OPEN_GUESTS.add(g.id);
-        else OPEN_GUESTS.delete(g.id);
-      });
-      renderList();
+      inv.guests.forEach(g => expand ? state.openGuests.add(g.id) : state.openGuests.delete(g.id));
+      renderPage();
     }
 
-    function toggleGuest(gid) {
-      if (OPEN_GUESTS.has(gid)) OPEN_GUESTS.delete(gid);
-      else OPEN_GUESTS.add(gid);
-      const el = document.getElementById(`gacc-${gid}`);
-      if (el) el.classList.toggle("open", OPEN_GUESTS.has(gid));
+    async function saveInv(id, patch) {
+      try {
+        await api(`api/invitations/${id}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(patch) });
+        toast("Saved invitation");
+        await loadInvitations();
+      } catch (e) { toast(e.message); }
     }
 
-    function startInlineFamEdit(invId) {
-      EDITING_FAM_INV = invId;
-      renderList();
+    async function editInvFamily(id, cur) {
+      const fams = (state.summary?.families || []).join(", ");
+      const val = prompt(`Change family/group (existing: ${fams}):`, cur);
+      if (val && val.trim() && val.trim() !== cur) await saveInv(id, { family: val.trim() });
     }
 
-    async function commitInlineFamEdit(invId, val) {
-      EDITING_FAM_INV = null;
-      if (val === "__NEW__") {
-        const name = prompt("New Family / Group name:");
-        if (!name || !name.trim()) { renderList(); return; }
-        val = name.trim();
-      }
-      await fetch(`./api/invitations/${invId}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ family: val }),
-      });
-      toast(`Moved to "${val}"`);
-      loadData();
-    }
-
-    async function patchInvitation(invId, field, value) {
-      const body = {};
-      body[field] = value;
-      const r = await fetch(`./api/invitations/${invId}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
-      if (r.ok) toast("Saved");
-    }
-
-    function renderList() {
-      const wrap = document.getElementById("invList");
-      const allFams = DATA.summary?.families || [];
-      if (!DATA.invitations.length) {
-        wrap.innerHTML = `<div class="kpi" style="text-align:center;color:var(--muted);padding:26px">No matching invitations found.</div>`;
-        return;
-      }
-      wrap.innerHTML = DATA.invitations.map(inv => {
-        const isOpen = OPEN_INVS.has(inv.id);
-        const anyGuestOpen = inv.guests.some(g => OPEN_GUESTS.has(g.id));
-        const famControl = EDITING_FAM_INV === inv.id
-          ? `<select class="fam-inline-sel" onclick="event.stopPropagation()" onchange="commitInlineFamEdit(${inv.id}, this.value)" onblur="EDITING_FAM_INV=null; renderList()">
-               ${allFams.map(f => `<option value="${esc(f)}" ${f === inv.family ? "selected" : ""}>${esc(f)}</option>`).join("")}
-               <option value="__NEW__">＋ New Group…</option>
-             </select>`
-          : `<span class="pill fam-edit" title="Click to change family/group" onclick="event.stopPropagation(); startInlineFamEdit(${inv.id})">${esc(inv.family)} ✎</span>`;
-
-        return `
-          <div id="acc-${inv.id}" class="acc ${isOpen ? "open" : ""}">
-            <div class="acc-head" onclick="toggleInv(${inv.id})">
-              <div class="acc-left">
-                <span class="chev">▸</span>
-                <div class="inv-info">
-                  <div class="inv-name">
-                    <span>${esc(inv.invitation_name)}</span>
-                    ${famControl}
-                    ${inv.has_followup ? `<span class="pill fu">Follow-up</span>` : ""}
-                  </div>
-                  ${inv.address || inv.notes ? `<div class="inv-sub">${inv.address ? "📍 " + esc(inv.address) : ""}${inv.address && inv.notes ? " · " : ""}${esc(inv.notes)}</div>` : ""}
-                </div>
-              </div>
-              <div class="acc-right" onclick="event.stopPropagation()">
-                <span class="pill cnt">${inv.guest_count} ${inv.guest_count === 1 ? "guest" : "guests"}</span>
-                <button class="icon-btn" title="Edit invitation" onclick="openInvModal(${inv.id})">✏️</button>
-                <button class="icon-btn del" title="Remove invitation" onclick="deleteInvitation(${inv.id}, '${esc(inv.invitation_name).replace(/'/g,"\\'")}')">🗑</button>
-              </div>
-            </div>
-            <div class="acc-body">
-              <div class="inv-bar">
-                <div class="inv-addr-wrap">
-                  <label>Invitation Address</label>
-                  <input type="text" value="${esc(inv.address)}" placeholder="Street, City, State, ZIP" onchange="patchInvitation(${inv.id}, 'address', this.value)" />
-                </div>
-                <button class="btn sm" onclick="toggleAllGuestsInInv(${inv.id}, ${!anyGuestOpen})">
-                  ${anyGuestOpen ? "Collapse Guests" : "Expand Guests"}
-                </button>
-                <button class="btn green sm" onclick="addGuest(${inv.id})">＋ Add Guest</button>
-              </div>
-
-              ${inv.guests.map((g, idx) => {
-                const gOpen = OPEN_GUESTS.has(g.id);
-                const fullName = `${g.first_name || ""} ${g.last_name || ""}`.trim() || "(Unnamed)";
-                const hasFu = Boolean((g.follow_up || "").trim());
-                return `
-                  <div id="gacc-${g.id}" class="g-acc ${gOpen ? "open" : ""} ${hasFu ? "fu" : ""}">
-                    <div class="g-head" onclick="toggleGuest(${g.id})">
-                      <div class="g-left">
-                        <span class="g-chev">▸</span>
-                        <span class="g-title"><span class="idx">Guest #${idx + 1}</span>${esc(fullName)}</span>
-                        ${g.table_number ? `<span class="pill tbl">Table ${esc(g.table_number)}</span>` : ""}
-                        ${g.child_under_8 ? `<span class="pill child">Child &lt;8</span>` : ""}
-                        ${g.dietary_restrictions ? `<span class="pill diet">Dietary</span>` : ""}
-                        ${hasFu ? `<span class="pill fu">Follow-up</span>` : ""}
-                      </div>
-                      <button class="icon-btn del" title="Remove guest" onclick="event.stopPropagation(); deleteGuest(${g.id})">✕</button>
-                    </div>
-                    <div class="g-body">
-                      <div class="g-grid-4">
-                        <div class="g-field">
-                          <label>First Name</label>
-                          <input type="text" value="${esc(g.first_name)}" onchange="patchGuest(${g.id}, 'first_name', this.value, true)" />
-                        </div>
-                        <div class="g-field">
-                          <label>Last Name</label>
-                          <input type="text" value="${esc(g.last_name)}" onchange="patchGuest(${g.id}, 'last_name', this.value, true)" />
-                        </div>
-                        <div class="g-field">
-                          <label>Phone Number</label>
-                          <input type="tel" value="${esc(g.phone)}" placeholder="(555) 123-4567" onchange="patchGuest(${g.id}, 'phone', this.value)" />
-                        </div>
-                        <div class="g-field">
-                          <label>Email</label>
-                          <input type="email" value="${esc(g.email)}" placeholder="name@email.com" onchange="patchGuest(${g.id}, 'email', this.value)" />
-                        </div>
-                      </div>
-                      <div class="g-grid-3">
-                        <div class="g-field">
-                          <label>Table #</label>
-                          <input type="text" value="${esc(g.table_number)}" placeholder="e.g., 4" onchange="patchGuest(${g.id}, 'table_number', this.value, true)" />
-                        </div>
-                        <div class="g-field">
-                          <label>Notes</label>
-                          <input type="text" value="${esc(g.notes)}" placeholder="Dietary details, seating…" onchange="patchGuest(${g.id}, 'notes', this.value)" />
-                        </div>
-                        <div class="g-field">
-                          <label>Follow-Up (auto-flags when filled)</label>
-                          <input type="text" value="${esc(g.follow_up)}" placeholder="Leave blank when resolved" onchange="patchGuest(${g.id}, 'follow_up', this.value, true)" />
-                        </div>
-                      </div>
-                      <div class="g-checks">
-                        <label class="chk-lbl">
-                          <input type="checkbox" ${g.dietary_restrictions ? "checked" : ""} onchange="patchGuest(${g.id}, 'dietary_restrictions', this.checked, true)" />
-                          <span>Dietary Restrictions</span>
-                        </label>
-                        <label class="chk-lbl">
-                          <input type="checkbox" ${g.child_under_8 ? "checked" : ""} onchange="patchGuest(${g.id}, 'child_under_8', this.checked, true)" />
-                          <span>Child Under 8</span>
-                        </label>
-                      </div>
-                    </div>
-                  </div>
-                `;
-              }).join("")}
-            </div>
-          </div>
-        `;
-      }).join("");
-    }
-
-    async function patchGuest(guestId, field, value, refresh = false) {
-      const payload = {};
-      payload[field] = value;
-      const r = await fetch(`./api/guests/${guestId}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      if (r.ok) {
-        toast("Saved");
-        if (refresh) loadData();
-      }
+    async function deleteInv(id) {
+      if (!confirm("Delete this entire invitation and all its guests?")) return;
+      try { await api(`api/invitations/${id}`, { method: "DELETE" }); toast("Invitation deleted"); await loadInvitations(); } catch (e) { toast(e.message); }
     }
 
     async function addGuest(invId) {
-      OPEN_INVS.add(invId);
-      const r = await fetch(`./api/invitations/${invId}/guests`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({}),
-      });
-      if (r.ok) {
-        const d = await r.json();
-        if (d.guest?.id) OPEN_GUESTS.add(d.guest.id);
+      try {
+        const res = await api(`api/invitations/${invId}/guests`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({}) });
+        if (res.guest?.id) state.openGuests.add(res.guest.id);
         toast("Guest added");
-        loadData();
-      }
+        await loadInvitations();
+      } catch (e) { toast(e.message); }
     }
 
-    async function deleteGuest(guestId) {
-      if (!confirm("Remove this individual guest?")) return;
-      const r = await fetch(`./api/guests/${guestId}`, { method: "DELETE" });
-      if (r.ok) {
-        OPEN_GUESTS.delete(guestId);
-        toast("Guest removed");
-        loadData();
-      }
+    async function saveGuest(gid, patch) {
+      try {
+        await api(`api/guests/${gid}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(patch) });
+        toast("Saved guest");
+        await loadInvitations();
+      } catch (e) { toast(e.message); }
     }
 
-    function openInvModal(invId = null) {
-      const inv = invId ? DATA.invitations.find(i => i.id === invId) : null;
-      const fams = DATA.summary?.families || ["El Dib", "Abed El Ahad", "Sahlani", "Friends", "Colleagues"];
-      const sel = document.getElementById("mInvFamily");
-      sel.innerHTML = fams.map(f => `<option value="${esc(f)}">${esc(f)}</option>`).join("");
-
-      document.getElementById("invModalTitle").textContent = inv ? "Edit Invitation" : "Add Name on Invitation";
-      document.getElementById("mInvId").value = inv ? inv.id : "";
-      document.getElementById("mInvName").value = inv ? inv.invitation_name : "";
-      sel.value = inv ? inv.family : (SELECTED_FAM || "Friends");
-      document.getElementById("mInvAddr").value = inv ? (inv.address || "") : "";
-      document.getElementById("mInvNotes").value = inv ? (inv.notes || "") : "";
-      document.getElementById("mInvConfirm").checked = inv ? !!inv.to_confirm : false;
-      document.getElementById("mGuestCountWrap").style.display = inv ? "none" : "block";
-      document.getElementById("mInvCount").value = "1";
-      document.getElementById("invModal").classList.add("show");
+    async function deleteGuest(gid) {
+      if (!confirm("Remove this guest?")) return;
+      try { await api(`api/guests/${gid}`, { method: "DELETE" }); toast("Guest removed"); await loadInvitations(); } catch (e) { toast(e.message); }
     }
 
-    function closeModal(id) { document.getElementById(id).classList.remove("show"); }
-
-    async function saveInvitation(e) {
-      e.preventDefault();
-      const id = document.getElementById("mInvId").value;
-      const body = {
-        invitation_name: document.getElementById("mInvName").value,
-        family: document.getElementById("mInvFamily").value,
-        address: document.getElementById("mInvAddr").value,
-        notes: document.getElementById("mInvNotes").value,
-        to_confirm: document.getElementById("mInvConfirm").checked,
-        initial_guests: Number(document.getElementById("mInvCount").value || 1),
-      };
-      const url = id ? `./api/invitations/${id}` : "./api/invitations";
-      const method = id ? "PUT" : "POST";
-      const r = await fetch(url, {
-        method,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
-      if (r.ok) {
-        const d = await r.json();
-        if (!id && d.id) OPEN_INVS.add(d.id);
-        closeModal("invModal");
-        toast(id ? "Invitation updated" : "Invitation added");
-        loadData();
-      }
+    async function addFamilyPrompt() {
+      const name = prompt("New family/group name:");
+      if (!name || !name.trim()) return;
+      try {
+        await api("api/families", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: name.trim() }) });
+        toast("Group added");
+        await loadInvitations();
+      } catch (e) { toast(e.message); }
     }
 
-    async function deleteInvitation(invId, name) {
-      if (!confirm(`Delete "${name}" and all individual guests under it?`)) return;
-      const r = await fetch(`./api/invitations/${invId}`, { method: "DELETE" });
-      if (r.ok) {
-        OPEN_INVS.delete(invId);
-        toast("Invitation deleted");
-        loadData();
-      }
+    function openShareModal(invId) {
+      const inv = state.invitations.find(i => i.id === invId);
+      if (!inv) return;
+      const base = (state.settings.primary_url || window.location.origin).replace(/\/$/, "");
+      const link = `${base}/r/${inv.rsvp_code}`;
+      const waText = `Marhaba ${inv.invitation_name}! You're invited to Micho & Gigi's wedding! Please RSVP here: ${link}`;
+      showModal(`
+        <h3>📱 Share RSVP — ${esc(inv.invitation_name)}</h3>
+        <div style="text-align:center;margin:14px 0">
+          <img src="${API_BASE}api/invitations/${inv.id}/qr.svg" alt="QR Code" style="width:180px;height:180px;border-radius:12px;background:#fff;padding:8px" />
+          <div class="small muted" style="margin-top:8px;word-break:break-all">${esc(link)}</div>
+        </div>
+        <div class="row" style="justify-content:center">
+          <button class="btn btn-primary" onclick="navigator.clipboard?.writeText('${esc(link)}');toast('Link copied!')">📋 Copy Link</button>
+          <a class="btn btn-blue" target="_blank" href="https://wa.me/?text=${encodeURIComponent(waText)}">💬 Share on WhatsApp</a>
+          <button class="btn" onclick="closeModal()">Close</button>
+        </div>
+      `);
     }
 
-    async function openAuditModal() {
-      const r = await fetch("./api/audit?limit=150");
-      if (!r.ok) return;
-      const d = await r.json();
-      const box = document.getElementById("remoteUrlBox");
-      if (d.public_url) {
-        box.style.display = "block";
-        document.getElementById("remoteUrlVal").textContent = d.public_url;
-      } else {
-        box.style.display = "none";
-      }
-      const list = document.getElementById("auditList");
-      if (!d.logs.length) {
-        list.innerHTML = `<div style="color:var(--muted);font-size:13px;padding:12px 0">No edits logged yet.</div>`;
-      } else {
-        list.innerHTML = d.logs.map(l => `
-          <div class="audit-row">
-            <b>${esc(l.username)}</b> · ${esc(l.summary)}
-            ${l.details ? `<small>${esc(l.details)}</small>` : ""}
-            <small>${esc(l.timestamp)}</small>
+    function openAddInvModal() {
+      const fams = state.summary?.families || ["Friends", "Colleagues"];
+      showModal(`
+        <h3>+ Add Invitation</h3>
+        <div style="display:grid;gap:10px;margin-top:10px">
+          <div><label class="field-lbl">Name on Invitation</label><input id="ni-name" class="input" placeholder="e.g. John & Jane Doe" /></div>
+          <div class="field-grid">
+            <div><label class="field-lbl">Family / Group</label><select id="ni-fam" class="input">${fams.map(f => `<option value="${esc(f)}">${esc(f)}</option>`).join("")}</select></div>
+            <div><label class="field-lbl"># of Guests</label><input id="ni-cnt" type="number" min="1" max="50" value="2" class="input" /></div>
           </div>
-        `).join("");
-      }
-      document.getElementById("auditModal").classList.add("show");
+          <div><label class="field-lbl">Address</label><input id="ni-addr" class="input" placeholder="Street, City, Country" /></div>
+          <div class="row">
+            <label class="btn btn-sm"><input type="checkbox" id="ni-leb" checked /> 🇱🇧 Lebanon</label>
+            <label class="btn btn-sm"><input type="checkbox" id="ni-cle" /> 🇺🇸 Cleveland</label>
+          </div>
+          <div class="row" style="justify-content:flex-end;margin-top:6px">
+            <button class="btn" onclick="closeModal()">Cancel</button>
+            <button class="btn btn-primary" onclick="submitNewInv()">Create</button>
+          </div>
+        </div>
+      `);
     }
 
-    checkAuth();
+    async function submitNewInv() {
+      try {
+        await api("api/invitations", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            invitation_name: document.getElementById("ni-name").value,
+            family: document.getElementById("ni-fam").value,
+            initial_guests: parseInt(document.getElementById("ni-cnt").value || "1", 10),
+            address: document.getElementById("ni-addr").value,
+            lebanon_invited: document.getElementById("ni-leb").checked,
+            cleveland_invited: document.getElementById("ni-cle").checked,
+          }),
+        });
+        closeModal();
+        toast("Invitation added!");
+        await loadInvitations();
+      } catch (e) { toast(e.message); }
+    }
+
+    async function loadPhotos() {
+      try {
+        const res = await api("api/public/photos");
+        state.photos = res.items || [];
+        state.canModeratePhotos = !!res.can_moderate;
+        renderPage();
+      } catch (e) { toast(e.message); }
+    }
+
+    async function uploadPhoto() {
+      const f = document.getElementById("up-file")?.files?.[0];
+      if (!f) return toast("Choose a photo or video first");
+      const fd = new FormData();
+      fd.append("file", f);
+      fd.append("event", document.getElementById("up-event").value);
+      fd.append("uploader_name", document.getElementById("up-name").value || "Guest");
+      fd.append("caption", document.getElementById("up-caption").value || "");
+      try {
+        toast("Uploading...");
+        await api("api/public/photos/upload", { method: "POST", body: fd });
+        toast("🎉 Uploaded! Thank you for sharing!");
+        await loadPhotos();
+      } catch (e) { toast(e.message); }
+    }
+
+    async function moderatePhoto(id, approved) {
+      try {
+        await api(`api/admin/photos/${id}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ approved }) });
+        await loadPhotos();
+      } catch (e) { toast(e.message); }
+    }
+    async function deletePhoto(id) {
+      if (!confirm("Permanently delete this photo/video?")) return;
+      try { await api(`api/admin/photos/${id}`, { method: "DELETE" }); await loadPhotos(); } catch (e) { toast(e.message); }
+    }
+
+    // ---------- Admin RBAC Actions ----------
+
+    async function loadAdmin() {
+      try {
+        if (perms().can_manage_users) state.rbac = await api("api/admin/rbac");
+        if (perms().can_view_audit) await loadAudit();
+      } catch (e) { toast(e.message); }
+    }
+    async function loadAudit() {
+      try { state.auditLogs = (await api("api/audit?limit=150")).logs || []; } catch (e) {}
+    }
+
+    function openGroupModal(gid) {
+      const g = gid ? state.rbac.groups.find(x => x.id === gid) : null;
+      const fams = state.rbac.families || [];
+      const selFams = g ? (g.allowed_families || ["*"]) : ["*"];
+      const allFams = selFams.includes("*");
+      showModal(`
+        <h3>${g ? "Edit" : "New"} User Group</h3>
+        <div style="display:grid;gap:10px;margin-top:10px">
+          <div><label class="field-lbl">Group Name</label><input id="gr-name" class="input" placeholder="e.g. Gigi's Sisters" value="${esc(g?.name || "")}" /></div>
+          <div><label class="field-lbl">Description</label><input id="gr-desc" class="input" value="${esc(g?.description || "")}" /></div>
+          <div>
+            <label class="field-lbl">Allowed Events</label>
+            <select id="gr-ev" class="input">
+              <option value="both" ${(g?.allowed_events || "both") === "both" ? "selected" : ""}>Both (Lebanon &amp; Cleveland)</option>
+              <option value="lebanon" ${g?.allowed_events === "lebanon" ? "selected" : ""}>Lebanon Only</option>
+              <option value="cleveland" ${g?.allowed_events === "cleveland" ? "selected" : ""}>Cleveland Only</option>
+            </select>
+          </div>
+          <div>
+            <label class="field-lbl">Allowed Family Lists</label>
+            <div class="row">
+              <label class="btn btn-sm"><input type="checkbox" id="gr-fam-all" ${allFams ? "checked" : ""}/> All Families (*)</label>
+              ${fams.map(f => `<label class="btn btn-sm"><input type="checkbox" class="gr-fam-cb" value="${esc(f)}" ${!allFams && selFams.includes(f) ? "checked" : ""}/> ${esc(f)}</label>`).join("")}
+            </div>
+          </div>
+          <div>
+            <label class="field-lbl">Permissions (all groups automatically get Guest features)</label>
+            <div class="row">
+              <label class="btn btn-sm"><input type="checkbox" id="gr-p-view" ${g ? (g.can_view_guests ? "checked" : "") : "checked"}/> View Guests</label>
+              <label class="btn btn-sm"><input type="checkbox" id="gr-p-edit" ${g ? (g.can_edit_guests ? "checked" : "") : "checked"}/> Edit Guests/RSVPs</label>
+              <label class="btn btn-sm"><input type="checkbox" id="gr-p-del" ${g?.can_delete_guests ? "checked" : ""}/> Delete Invites</label>
+              <label class="btn btn-sm"><input type="checkbox" id="gr-p-inv" ${g ? (g.can_send_invites ? "checked" : "") : "checked"}/> QR/WhatsApp</label>
+              <label class="btn btn-sm"><input type="checkbox" id="gr-p-mod" ${g?.can_moderate_photos ? "checked" : ""}/> Moderate Photos</label>
+              <label class="btn btn-sm"><input type="checkbox" id="gr-p-aud" ${g?.can_view_audit ? "checked" : ""}/> Audit Log</label>
+              <label class="btn btn-sm"><input type="checkbox" id="gr-p-adm" ${g?.is_admin ? "checked" : ""}/> Full Admin</label>
+            </div>
+          </div>
+          <div class="row" style="justify-content:flex-end">
+            <button class="btn" onclick="closeModal()">Cancel</button>
+            <button class="btn btn-primary" onclick="saveGroup(${gid || "null"})">Save Group</button>
+          </div>
+        </div>
+      `);
+    }
+
+    async function saveGroup(gid) {
+      const all = document.getElementById("gr-fam-all").checked;
+      const picked = [...document.querySelectorAll(".gr-fam-cb:checked")].map(x => x.value);
+      const body = {
+        name: document.getElementById("gr-name").value,
+        description: document.getElementById("gr-desc").value,
+        allowed_events: document.getElementById("gr-ev").value,
+        allowed_families: all || picked.length === 0 ? ["*"] : picked,
+        can_view_guests: document.getElementById("gr-p-view").checked,
+        can_edit_guests: document.getElementById("gr-p-edit").checked,
+        can_delete_guests: document.getElementById("gr-p-del").checked,
+        can_send_invites: document.getElementById("gr-p-inv").checked,
+        can_moderate_photos: document.getElementById("gr-p-mod").checked,
+        can_view_audit: document.getElementById("gr-p-aud").checked,
+        can_manage_users: document.getElementById("gr-p-adm").checked,
+        is_admin: document.getElementById("gr-p-adm").checked,
+      };
+      try {
+        await api(gid ? `api/admin/groups/${gid}` : "api/admin/groups", {
+          method: gid ? "PUT" : "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        });
+        closeModal();
+        toast("Group saved");
+        await loadAdmin();
+        renderPage();
+      } catch (e) { toast(e.message); }
+    }
+
+    async function deleteGroup(gid) {
+      if (!confirm("Delete this user group?")) return;
+      try { await api(`api/admin/groups/${gid}`, { method: "DELETE" }); toast("Group deleted"); await loadAdmin(); renderPage(); } catch (e) { toast(e.message); }
+    }
+
+    function openUserModal(uid) {
+      const u = uid ? state.rbac.users.find(x => x.id === uid) : null;
+      const groups = state.rbac.groups || [];
+      showModal(`
+        <h3>${u ? "Edit" : "Add"} User Account</h3>
+        <div style="display:grid;gap:10px;margin-top:10px">
+          <div><label class="field-lbl">Display Name (shown in Audit Log)</label><input id="us-disp" class="input" placeholder="e.g. Gigi's Sister" value="${esc(u?.display_name || "")}" /></div>
+          ${u ? "" : `<div><label class="field-lbl">Login Username</label><input id="us-name" class="input" placeholder="e.g. sister1" /></div>`}
+          <div><label class="field-lbl">${u ? "New Password (leave blank to keep current)" : "Password"}</label><input id="us-pw" type="password" class="input" /></div>
+          <div>
+            <label class="field-lbl">User Group</label>
+            <select id="us-grp" class="input">${groups.map(g => `<option value="${g.id}" ${u?.group_id === g.id ? "selected" : ""}>${esc(g.name)}</option>`).join("")}</select>
+          </div>
+          ${u ? `<label class="small"><input type="checkbox" id="us-act" ${u.active ? "checked" : ""}/> Account Active</label>` : ""}
+          <div class="row" style="justify-content:flex-end">
+            <button class="btn" onclick="closeModal()">Cancel</button>
+            <button class="btn btn-primary" onclick="saveUser(${uid || "null"})">Save User</button>
+          </div>
+        </div>
+      `);
+    }
+
+    async function saveUser(uid) {
+      const body = {
+        display_name: document.getElementById("us-disp").value,
+        group_id: parseInt(document.getElementById("us-grp").value, 10),
+        password: document.getElementById("us-pw").value,
+      };
+      if (!uid) body.username = document.getElementById("us-name").value;
+      else body.active = document.getElementById("us-act").checked;
+      try {
+        await api(uid ? `api/admin/users/${uid}` : "api/admin/users", {
+          method: uid ? "PUT" : "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        });
+        closeModal();
+        toast("User saved");
+        await loadAdmin();
+        renderPage();
+      } catch (e) { toast(e.message); }
+    }
+
+    async function deleteUser(uid) {
+      if (!confirm("Delete this user account?")) return;
+      try { await api(`api/admin/users/${uid}`, { method: "DELETE" }); toast("User deleted"); await loadAdmin(); renderPage(); } catch (e) { toast(e.message); }
+    }
+
+    async function saveSettings() {
+      try {
+        await api("api/admin/settings", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            couple_names: document.getElementById("set-couple").value,
+            primary_url: document.getElementById("set-url").value,
+            lebanon_date: document.getElementById("set-leb-date").value,
+            cleveland_date: document.getElementById("set-cle-date").value,
+            whatsapp_number: document.getElementById("set-wa").value,
+            sms_number: document.getElementById("set-sms").value,
+            lebanon_details: document.getElementById("set-leb-det").value,
+            cleveland_details: document.getElementById("set-cle-det").value,
+            auto_approve_photos: document.getElementById("set-auto-photo").checked ? "1" : "0",
+          }),
+        });
+        toast("Settings saved!");
+        await boot();
+      } catch (e) { toast(e.message); }
+    }
+
+    // ---------- Auth & Modal Helpers ----------
+
+    function openLoginModal() {
+      showModal(`
+        <h3>💍 Sign In</h3>
+        <p class="muted small">For Micho, Gigi, and Family Helpers. Wedding guests don't need to sign in to RSVP or share photos.</p>
+        <div style="display:grid;gap:10px;margin-top:10px">
+          <div><label class="field-lbl">Username</label><input id="lg-u" class="input" autocomplete="username" /></div>
+          <div><label class="field-lbl">Password</label><input id="lg-p" type="password" class="input" autocomplete="current-password" onkeydown="if(event.key==='Enter') doLogin()" /></div>
+          <div class="row" style="justify-content:flex-end">
+            <button class="btn" onclick="closeModal()">Cancel</button>
+            <button class="btn btn-primary" onclick="doLogin()">Sign In</button>
+          </div>
+        </div>
+      `);
+    }
+
+    async function doLogin() {
+      try {
+        await api("api/auth/login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ username: document.getElementById("lg-u").value, password: document.getElementById("lg-p").value }),
+        });
+        closeModal();
+        toast("Signed in!");
+        await boot();
+        if (perms().can_view_guests) await goPage("guests");
+      } catch (e) { toast(e.message); }
+    }
+
+    async function doLogout() {
+      await api("api/auth/logout", { method: "POST" });
+      toast("Signed out");
+      await boot();
+      await goPage("home");
+    }
+
+    function showModal(html) {
+      document.getElementById("modal-root").innerHTML = `<div class="modal-backdrop" onclick="if(event.target===this) closeModal()"><div class="modal">${html}</div></div>`;
+    }
+    function closeModal() {
+      document.getElementById("modal-root").innerHTML = "";
+    }
+
+    boot();
   </script>
 </body>
 </html>
