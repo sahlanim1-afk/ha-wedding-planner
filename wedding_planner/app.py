@@ -48,6 +48,14 @@ DEFAULT_SETTINGS = {
     "sms_number": "",
     "auto_approve_photos": "1",
     "engagement_album_visibility": "helpers",
+    "hero_media_mode": "video",
+    "hero_media_id": "",
+    "hero_height": "460",
+    "hero_width": "62",
+    "hero_pos_x": "50",
+    "hero_pos_y": "50",
+    "hero_fit": "cover",
+    "hero_fade": "48",
 }
 
 if SECRET_PATH.exists():
