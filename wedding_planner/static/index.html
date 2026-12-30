@@ -174,7 +174,7 @@
     .showcase-video {
       border-radius: 14px; overflow: hidden; border: 1px solid var(--border); background: var(--bg);
     }
-    .showcase-video video { width: 100%; max-height: 360px; display: block; background: #000; }
+    .showcase-video video { width: 100%; max-height: 460px; display: block; background: #000; }
     .media-card { background: var(--bg); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
     .media-card img, .media-card video { width: 100%; height: 180px; object-fit: cover; display: block; background: #000; }
     .modal-backdrop {
@@ -231,6 +231,8 @@
       settings: {},
       photoCount: 0,
       featuredMedia: [],
+      videoIdx: 0,
+      videoMuted: true,
       canViewEngagement: false,
       engagementVisibility: "helpers",
       // RSVP
@@ -429,13 +431,18 @@
               </div>
             ` : ""}
             ${featVideos.length ? `
-              <div class="video-grid">
-                ${featVideos.map(v => `
-                  <div class="showcase-video">
-                    <video src="${API_BASE}${esc(v.url)}" controls playsinline preload="metadata"></video>
-                    ${v.caption ? `<div class="small muted" style="padding:8px 12px">${esc(v.caption)}</div>` : ""}
+              <div class="showcase-video">
+                <video id="home-cycle-video" src="${API_BASE}${esc(featVideos[state.videoIdx % featVideos.length].url)}" autoplay ${state.videoMuted ? "muted" : ""} playsinline controls onended="nextHomeVideo()"></video>
+                <div class="between" style="padding:10px 14px;background:var(--surface2)">
+                  <div class="row">
+                    <span class="pill pill-gold">${(state.videoIdx % featVideos.length) + 1} / ${featVideos.length}</span>
+                    <strong class="small">${esc(featVideos[state.videoIdx % featVideos.length].caption || "Engagement Video")}</strong>
                   </div>
-                `).join("")}
+                  <div class="row">
+                    <button class="btn btn-sm" onclick="toggleHomeVideoMute()">${state.videoMuted ? "🔇 Unmute" : "🔊 Mute"}</button>
+                    ${featVideos.length > 1 ? `<button class="btn btn-sm" onclick="nextHomeVideo(-1)">◀ Prev</button><button class="btn btn-sm" onclick="nextHomeVideo(1)">Next ▶</button>` : ""}
+                  </div>
+                </div>
               </div>
             ` : ""}
           </section>
@@ -1217,6 +1224,32 @@
         const site = await api("api/public/site");
         state.featuredMedia = site.featured_media || [];
       } catch (e) { toast(e.message); }
+    }
+
+    function nextHomeVideo(delta = 1) {
+      const vids = (state.featuredMedia || []).filter(m => m.media_type === "video");
+      if (!vids.length) return;
+      const vEl = document.getElementById("home-cycle-video");
+      if (vEl) state.videoMuted = vEl.muted;
+      state.videoIdx = (state.videoIdx + delta + vids.length) % vids.length;
+      renderPage();
+      setTimeout(() => {
+        const nextEl = document.getElementById("home-cycle-video");
+        if (nextEl) {
+          nextEl.muted = state.videoMuted;
+          nextEl.play().catch(() => {});
+        }
+      }, 60);
+    }
+
+    function toggleHomeVideoMute() {
+      const vEl = document.getElementById("home-cycle-video");
+      state.videoMuted = !state.videoMuted;
+      if (vEl) {
+        vEl.muted = state.videoMuted;
+        if (vEl.paused) vEl.play().catch(() => {});
+      }
+      renderPage();
     }
 
     function openLightbox(url, caption) {
