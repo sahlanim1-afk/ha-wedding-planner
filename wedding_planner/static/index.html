@@ -82,9 +82,22 @@
     }
     .hero-photo-layer {
       position: absolute; top: 0; bottom: 0; left: 0; width: 62%;
-      background-size: cover; background-position: center 54%;
-      -webkit-mask-image: linear-gradient(to right, rgba(0,0,0,0.98) 0%, rgba(0,0,0,0.92) 52%, rgba(0,0,0,0.42) 78%, rgba(0,0,0,0) 100%);
-      mask-image: linear-gradient(to right, rgba(0,0,0,0.98) 0%, rgba(0,0,0,0.92) 52%, rgba(0,0,0,0.42) 78%, rgba(0,0,0,0) 100%);
+      overflow: hidden;
+    }
+    .hero-photo-layer img, .hero-photo-layer video {
+      width: 100%; height: 100%; display: block; object-fit: cover; object-position: 50% 50%;
+    }
+    .hero-mute-btn {
+      position: absolute; left: 14px; bottom: 14px; z-index: 4;
+      background: rgba(11, 15, 23, 0.72); backdrop-filter: blur(8px);
+      color: var(--text); border: 1px solid rgba(255,255,255,0.18);
+      padding: 5px 10px; border-radius: 999px; font-size: 11px; font-weight: 600; cursor: pointer;
+    }
+    .hero-edit-btn {
+      position: absolute; right: 14px; top: 14px; z-index: 4;
+      background: rgba(11, 15, 23, 0.76); backdrop-filter: blur(8px);
+      color: var(--accent); border: 1px solid rgba(212, 175, 55, 0.45);
+      padding: 5px 11px; border-radius: 999px; font-size: 11px; font-weight: 700; cursor: pointer;
     }
     .hero-photo-vignette {
       position: absolute; inset: 0; pointer-events: none;
@@ -233,6 +246,9 @@
       featuredMedia: [],
       videoIdx: 0,
       videoMuted: true,
+      heroMuted: true,
+      heroEditOpen: false,
+      heroDraft: null,
       canViewEngagement: false,
       engagementVisibility: "helpers",
       // RSVP
@@ -373,16 +389,52 @@
 
     // ---------- Render Pages ----------
 
+    function getHeroConfig() {
+      const s = state.settings || {};
+      const d = state.heroDraft || {};
+      return {
+        mode: d.hero_media_mode ?? s.hero_media_mode ?? "video",
+        mediaId: String(d.hero_media_id ?? s.hero_media_id ?? ""),
+        height: parseInt(d.hero_height ?? s.hero_height ?? "460", 10),
+        width: parseInt(d.hero_width ?? s.hero_width ?? "62", 10),
+        posX: parseInt(d.hero_pos_x ?? s.hero_pos_x ?? "50", 10),
+        posY: parseInt(d.hero_pos_y ?? s.hero_pos_y ?? "50", 10),
+        fit: d.hero_fit ?? s.hero_fit ?? "cover",
+        fade: parseInt(d.hero_fade ?? s.hero_fade ?? "48", 10),
+      };
+    }
+
     function renderHome() {
       const s = state.settings || {};
       const timeLabel = formatTime12(s.lebanon_time || "16:00");
       const cd = countdownParts(s.lebanon_date, s.lebanon_time);
       startCountdownTick();
-      const featPhotos = (state.featuredMedia || []).filter(m => m.media_type === "photo");
-      const featVideos = (state.featuredMedia || []).filter(m => m.media_type === "video");
-      // Pick the proposal sparkler photo (GRGM0085) or 2nd featured photo for the blended hero banner
-      const heroPhoto = featPhotos.find(p => (p.original_name || "").toUpperCase().includes("0085")) || featPhotos[1] || featPhotos[0] || null;
-      const galleryPhotos = heroPhoto ? featPhotos.filter(p => p.id !== heroPhoto.id) : featPhotos;
+      const allFeat = state.featuredMedia || [];
+      const featPhotos = allFeat.filter(m => m.media_type === "photo");
+      const featVideos = allFeat.filter(m => m.media_type === "video");
+      const hc = getHeroConfig();
+
+      let heroMedia = null;
+      if (hc.mediaId) {
+        heroMedia = allFeat.find(m => String(m.id) === hc.mediaId) || null;
+      }
+      if (!heroMedia) {
+        if (hc.mode === "video" || hc.mode === "cycle") {
+          heroMedia = featVideos.find(v => (v.original_name || "").toLowerCase().includes("proposal")) || featVideos[0] || featPhotos[0] || null;
+          if (hc.mode === "cycle" && featVideos.length > 0) {
+            heroMedia = featVideos[state.videoIdx % featVideos.length];
+          }
+        } else {
+          heroMedia = featPhotos.find(p => (p.original_name || "").toUpperCase().includes("0085")) || featPhotos[0] || featVideos[0] || null;
+        }
+      }
+
+      const galleryPhotos = heroMedia ? featPhotos.filter(p => p.id !== heroMedia.id) : featPhotos;
+      const belowVideos = (hc.mode === "cycle") ? [] : (heroMedia && heroMedia.media_type === "video" ? featVideos.filter(v => v.id !== heroMedia.id) : featVideos);
+
+      const fMid = Math.min(96, hc.fade + 28);
+      const maskCss = `linear-gradient(to right, rgba(0,0,0,0.92) 0%, rgba(0,0,0,1) 8%, rgba(0,0,0,0.95) ${hc.fade}%, rgba(0,0,0,0.38) ${fMid}%, rgba(0,0,0,0) 100%)`;
+      const vigCss = `linear-gradient(to right, rgba(18,24,38,0.42) 0%, rgba(18,24,38,0) 10%, rgba(18,24,38,0) ${Math.max(15, hc.fade - 18)}%, rgba(18,24,38,0.62) ${Math.max(30, hc.fade + 2)}%, rgba(18,24,38,0.98) ${Math.min(76, hc.fade + 14)}%, rgba(18,24,38,1) ${Math.min(86, hc.fade + 22)}%), linear-gradient(to bottom, rgba(18,24,38,0.52) 0%, rgba(18,24,38,0) 18%, rgba(18,24,38,0) 80%, rgba(18,24,38,0.65) 100%)`;
 
       const heroInner = `
         <div class="eyebrow">Together With Their Families</div>
@@ -401,18 +453,84 @@
         </div>
       `;
 
+      const adminTuner = (perms().is_admin && state.heroEditOpen) ? `
+        <section class="card" style="border-color:rgba(212,175,55,0.5)">
+          <div class="between" style="margin-bottom:10px">
+            <div>
+              <strong>🎨 Live Hero Media &amp; Framing Fine-Tune (Admin Preview)</strong>
+              <div class="small muted">Changes preview live below — guests won't see them until you click Save.</div>
+            </div>
+            <div class="row">
+              <button class="btn btn-sm btn-primary" onclick="saveHeroDraft()">💾 Save Live</button>
+              <button class="btn btn-sm" onclick="state.heroDraft=null;state.heroEditOpen=false;renderPage()">Cancel</button>
+            </div>
+          </div>
+          <div class="grid-3">
+            <div>
+              <label class="field-lbl">Hero Media Mode</label>
+              <select class="input" onchange="updateHeroDraft('hero_media_mode', this.value, true)">
+                <option value="video" ${hc.mode === "video" ? "selected" : ""}>🎬 Proposal Video (Loop)</option>
+                <option value="cycle" ${hc.mode === "cycle" ? "selected" : ""}>🔁 Auto-Cycle All Videos</option>
+                <option value="photo" ${hc.mode === "photo" ? "selected" : ""}>🖼️ Retouched Proposal Photo</option>
+              </select>
+            </div>
+            <div>
+              <label class="field-lbl">Specific Media (Optional)</label>
+              <select class="input" onchange="updateHeroDraft('hero_media_id', this.value, true)">
+                <option value="">Auto-Select</option>
+                ${allFeat.map(m => `<option value="${m.id}" ${hc.mediaId === String(m.id) ? "selected" : ""}>${m.media_type === "video" ? "🎬" : "🖼️"} ${esc(m.caption || m.original_name)}</option>`).join("")}
+              </select>
+            </div>
+            <div>
+              <label class="field-lbl">Fit Mode</label>
+              <select class="input" onchange="updateHeroDraft('hero_fit', this.value, false)">
+                <option value="cover" ${hc.fit === "cover" ? "selected" : ""}>Fill / Cover</option>
+                <option value="contain" ${hc.fit === "contain" ? "selected" : ""}>Full Frame (No Crop)</option>
+              </select>
+            </div>
+            <div>
+              <label class="field-lbl">Banner Height: <strong id="ht-h">${hc.height}</strong>px</label>
+              <input type="range" min="320" max="620" value="${hc.height}" style="width:100%" oninput="updateHeroDraft('hero_height', this.value, false)" />
+            </div>
+            <div>
+              <label class="field-lbl">Media Width: <strong id="ht-w">${hc.width}</strong>%</label>
+              <input type="range" min="42" max="82" value="${hc.width}" style="width:100%" oninput="updateHeroDraft('hero_width', this.value, false)" />
+            </div>
+            <div>
+              <label class="field-lbl">Soft Edge Fade: <strong id="ht-f">${hc.fade}</strong>%</label>
+              <input type="range" min="20" max="75" value="${hc.fade}" style="width:100%" oninput="updateHeroDraft('hero_fade', this.value, false)" />
+            </div>
+            <div>
+              <label class="field-lbl">Vertical Crop (posY): <strong id="ht-y">${hc.posY}</strong>%</label>
+              <input type="range" min="0" max="100" value="${hc.posY}" style="width:100%" oninput="updateHeroDraft('hero_pos_y', this.value, false)" />
+            </div>
+            <div>
+              <label class="field-lbl">Horizontal Shift (posX): <strong id="ht-x">${hc.posX}</strong>%</label>
+              <input type="range" min="0" max="100" value="${hc.posX}" style="width:100%" oninput="updateHeroDraft('hero_pos_x', this.value, false)" />
+            </div>
+          </div>
+        </section>
+      ` : "";
+
       return `
-        ${heroPhoto ? `
-          <section class="card hero-banner">
-            <div class="hero-photo-layer" style="background-image:url('${API_BASE}${esc(heroPhoto.url)}')"></div>
-            <div class="hero-photo-vignette"></div>
+        ${adminTuner}
+        ${heroMedia ? `
+          <section id="hero-banner-el" class="card hero-banner" style="min-height:${hc.height}px">
+            <div id="hero-layer-el" class="hero-photo-layer" style="width:${hc.width}%;-webkit-mask-image:${maskCss};mask-image:${maskCss};">
+              ${heroMedia.media_type === "video"
+                ? `<video id="hero-video-el" src="${API_BASE}${esc(heroMedia.url)}" autoplay ${state.heroMuted ? "muted" : ""} ${hc.mode === "cycle" && featVideos.length > 1 ? "" : "loop"} playsinline ${hc.mode === "cycle" && featVideos.length > 1 ? 'onended="nextHeroVideo()"' : ""} style="object-fit:${hc.fit};object-position:${hc.posX}% ${hc.posY}%"></video>`
+                : `<img id="hero-img-el" src="${API_BASE}${esc(heroMedia.url)}" alt="${esc(heroMedia.caption || "Engagement")}" style="object-fit:${hc.fit};object-position:${hc.posX}% ${hc.posY}%" />`}
+            </div>
+            <div id="hero-vig-el" class="hero-photo-vignette" style="background:${vigCss}"></div>
+            ${heroMedia.media_type === "video" ? `<button class="hero-mute-btn" onclick="toggleHeroMute()">${state.heroMuted ? "🔇 Unmute" : "🔊 Mute"}</button>` : ""}
+            ${perms().is_admin ? `<button class="hero-edit-btn" onclick="toggleHeroEditor()">🎨 ${state.heroEditOpen ? "Close Fine-Tune" : "Fine-Tune Hero"}</button>` : ""}
             <div class="hero-content">${heroInner}</div>
           </section>
         ` : `
           <section class="card hero">${heroInner}</section>
         `}
 
-        ${(galleryPhotos.length || featVideos.length) ? `
+        ${(galleryPhotos.length || belowVideos.length) ? `
           <section class="card">
             <div class="between" style="margin-bottom:12px">
               <div>
@@ -422,7 +540,7 @@
               ${state.canViewEngagement ? `<button class="btn btn-sm" onclick="state.photoFilter='engagement';goPage('photos')">View Full Engagement Album →</button>` : ""}
             </div>
             ${galleryPhotos.length ? `
-              <div class="showcase-grid ${galleryPhotos.length === 2 ? "cols-2" : ""}" style="${featVideos.length ? "margin-bottom:14px" : ""}">
+              <div class="showcase-grid ${galleryPhotos.length === 2 ? "cols-2" : ""}" style="${belowVideos.length ? "margin-bottom:14px" : ""}">
                 ${galleryPhotos.map(p => `
                   <div class="showcase-photo" onclick="openLightbox('${API_BASE}${esc(p.url)}', '${esc(p.caption || "Engagement")}')">
                     <img src="${API_BASE}${esc(p.url)}" loading="lazy" alt="${esc(p.caption || "Engagement photo")}" />
@@ -430,17 +548,17 @@
                 `).join("")}
               </div>
             ` : ""}
-            ${featVideos.length ? `
+            ${belowVideos.length ? `
               <div class="showcase-video">
-                <video id="home-cycle-video" src="${API_BASE}${esc(featVideos[state.videoIdx % featVideos.length].url)}" autoplay ${state.videoMuted ? "muted" : ""} playsinline controls onended="nextHomeVideo()"></video>
+                <video id="home-cycle-video" src="${API_BASE}${esc(belowVideos[state.videoIdx % belowVideos.length].url)}" autoplay ${state.videoMuted ? "muted" : ""} ${belowVideos.length === 1 ? "loop" : ""} playsinline controls ${belowVideos.length > 1 ? 'onended="nextHomeVideo()"' : ""}></video>
                 <div class="between" style="padding:10px 14px;background:var(--surface2)">
                   <div class="row">
-                    <span class="pill pill-gold">${(state.videoIdx % featVideos.length) + 1} / ${featVideos.length}</span>
-                    <strong class="small">${esc(featVideos[state.videoIdx % featVideos.length].caption || "Engagement Video")}</strong>
+                    <span class="pill pill-gold">${(state.videoIdx % belowVideos.length) + 1} / ${belowVideos.length}</span>
+                    <strong class="small">${esc(belowVideos[state.videoIdx % belowVideos.length].caption || "Engagement Video")}</strong>
                   </div>
                   <div class="row">
                     <button class="btn btn-sm" onclick="toggleHomeVideoMute()">${state.videoMuted ? "🔇 Unmute" : "🔊 Mute"}</button>
-                    ${featVideos.length > 1 ? `<button class="btn btn-sm" onclick="nextHomeVideo(-1)">◀ Prev</button><button class="btn btn-sm" onclick="nextHomeVideo(1)">Next ▶</button>` : ""}
+                    ${belowVideos.length > 1 ? `<button class="btn btn-sm" onclick="nextHomeVideo(-1)">◀ Prev</button><button class="btn btn-sm" onclick="nextHomeVideo(1)">Next ▶</button>` : ""}
                   </div>
                 </div>
               </div>
@@ -1224,6 +1342,86 @@
         const site = await api("api/public/site");
         state.featuredMedia = site.featured_media || [];
       } catch (e) { toast(e.message); }
+    }
+
+    function toggleHeroEditor() {
+      state.heroEditOpen = !state.heroEditOpen;
+      if (state.heroEditOpen && !state.heroDraft) {
+        const hc = getHeroConfig();
+        state.heroDraft = {
+          hero_media_mode: hc.mode,
+          hero_media_id: hc.mediaId,
+          hero_height: String(hc.height),
+          hero_width: String(hc.width),
+          hero_pos_x: String(hc.posX),
+          hero_pos_y: String(hc.posY),
+          hero_fit: hc.fit,
+          hero_fade: String(hc.fade),
+        };
+      }
+      renderPage();
+    }
+
+    function updateHeroDraft(key, val, fullRerender) {
+      if (!state.heroDraft) toggleHeroEditor();
+      state.heroDraft[key] = String(val);
+      if (fullRerender) { renderPage(); return; }
+      const hc = getHeroConfig();
+      const setTxt = (id, t) => { const e = document.getElementById(id); if (e) e.textContent = t; };
+      setTxt("ht-h", hc.height); setTxt("ht-w", hc.width); setTxt("ht-f", hc.fade); setTxt("ht-y", hc.posY); setTxt("ht-x", hc.posX);
+      const banner = document.getElementById("hero-banner-el");
+      const layer = document.getElementById("hero-layer-el");
+      const vig = document.getElementById("hero-vig-el");
+      const mediaEl = document.getElementById("hero-video-el") || document.getElementById("hero-img-el");
+      if (banner) banner.style.minHeight = `${hc.height}px`;
+      if (layer) {
+        layer.style.width = `${hc.width}%`;
+        const fMid = Math.min(96, hc.fade + 28);
+        const mask = `linear-gradient(to right, rgba(0,0,0,0.92) 0%, rgba(0,0,0,1) 8%, rgba(0,0,0,0.95) ${hc.fade}%, rgba(0,0,0,0.38) ${fMid}%, rgba(0,0,0,0) 100%)`;
+        layer.style.webkitMaskImage = mask;
+        layer.style.maskImage = mask;
+      }
+      if (vig) {
+        vig.style.background = `linear-gradient(to right, rgba(18,24,38,0.42) 0%, rgba(18,24,38,0) 10%, rgba(18,24,38,0) ${Math.max(15, hc.fade - 18)}%, rgba(18,24,38,0.62) ${Math.max(30, hc.fade + 2)}%, rgba(18,24,38,0.98) ${Math.min(76, hc.fade + 14)}%, rgba(18,24,38,1) ${Math.min(86, hc.fade + 22)}%), linear-gradient(to bottom, rgba(18,24,38,0.52) 0%, rgba(18,24,38,0) 18%, rgba(18,24,38,0) 80%, rgba(18,24,38,0.65) 100%)`;
+      }
+      if (mediaEl) {
+        mediaEl.style.objectFit = hc.fit;
+        mediaEl.style.objectPosition = `${hc.posX}% ${hc.posY}%`;
+      }
+    }
+
+    async function saveHeroDraft() {
+      if (!state.heroDraft) return;
+      try {
+        await api("api/admin/settings", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(state.heroDraft),
+        });
+        Object.assign(state.settings, state.heroDraft);
+        state.heroDraft = null;
+        state.heroEditOpen = false;
+        toast("🎉 Hero layout saved to live site!");
+        renderPage();
+      } catch (e) { toast(e.message); }
+    }
+
+    function toggleHeroMute() {
+      state.heroMuted = !state.heroMuted;
+      const v = document.getElementById("hero-video-el");
+      if (v) { v.muted = state.heroMuted; if (v.paused) v.play().catch(() => {}); }
+      renderPage();
+    }
+
+    function nextHeroVideo() {
+      const vids = (state.featuredMedia || []).filter(m => m.media_type === "video");
+      if (!vids.length) return;
+      state.videoIdx = (state.videoIdx + 1) % vids.length;
+      renderPage();
+      setTimeout(() => {
+        const v = document.getElementById("hero-video-el");
+        if (v) { v.muted = state.heroMuted; v.play().catch(() => {}); }
+      }, 60);
     }
 
     function nextHomeVideo(delta = 1) {
