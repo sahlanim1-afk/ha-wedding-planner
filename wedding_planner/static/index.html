@@ -120,6 +120,7 @@
     .hero-content {
       position: relative; z-index: 2; width: 50%;
       padding: 30px 26px 30px 14px; text-align: center;
+      transform: translate(var(--hero-tx, 0%), var(--hero-ty, 0px));
     }
     .hero-content h1, .hero h1 { margin: 8px 0 6px; font-size: 32px; letter-spacing: -0.02em; }
     @media (max-width: 767px) {
@@ -139,7 +140,7 @@
       .hero-banner.expanded .hero-photo-layer video { object-fit: contain !important; object-position: center center !important; }
       .hero-photo-vignette { display: none !important; }
       .hero-controls { top: auto !important; bottom: 12px !important; left: 12px !important; }
-      .hero-content { width: 100% !important; margin-top: -42px !important; padding: 0 16px 6px !important; }
+      .hero-content { width: 100% !important; margin-top: var(--hero-m-ty, -42px) !important; transform: none !important; padding: 0 16px 6px !important; }
     }
     .hero-banner.mobile-sim {
       max-width: 390px; margin-left: auto; margin-right: auto;
@@ -158,7 +159,7 @@
     .hero-banner.mobile-sim.expanded .hero-photo-layer { height: 68vh !important; }
     .hero-banner.mobile-sim .hero-photo-vignette { display: none !important; }
     .hero-banner.mobile-sim .hero-controls { top: auto !important; bottom: 12px !important; left: 12px !important; }
-    .hero-banner.mobile-sim .hero-content { width: 100% !important; margin-top: -42px !important; padding: 0 16px 6px !important; }
+    .hero-banner.mobile-sim .hero-content { width: 100% !important; margin-top: var(--hero-m-ty, -42px) !important; transform: none !important; padding: 0 16px 6px !important; }
     .eyebrow { font-size: 11px; text-transform: uppercase; letter-spacing: 0.2em; color: var(--accent); font-weight: 700; }
     .countdown { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; max-width: 400px; margin: 18px auto 20px; }
     .cd-box { background: var(--bg); border: 1px solid var(--border); border-radius: 12px; padding: 10px 6px; }
@@ -442,11 +443,14 @@
         posY: parseInt(d.hero_pos_y ?? s.hero_pos_y ?? "50", 10),
         fit: d.hero_fit ?? s.hero_fit ?? "cover",
         fade: parseInt(d.hero_fade ?? s.hero_fade ?? "48", 10),
+        textX: parseInt(d.hero_text_x ?? s.hero_text_x ?? "0", 10),
+        textY: parseInt(d.hero_text_y ?? s.hero_text_y ?? "0", 10),
         mHeight: parseInt(d.hero_m_height ?? s.hero_m_height ?? "340", 10),
         mPosX: parseInt(d.hero_m_pos_x ?? s.hero_m_pos_x ?? "50", 10),
         mPosY: parseInt(d.hero_m_pos_y ?? s.hero_m_pos_y ?? "35", 10),
         mFit: d.hero_m_fit ?? s.hero_m_fit ?? "cover",
         mFade: parseInt(d.hero_m_fade ?? s.hero_m_fade ?? "62", 10),
+        mTextY: parseInt(d.hero_m_text_y ?? s.hero_m_text_y ?? "-42", 10),
       };
     }
 
@@ -482,7 +486,7 @@
       const maskCss = `linear-gradient(to right, rgba(0,0,0,0.92) 0%, rgba(0,0,0,1) 8%, rgba(0,0,0,0.95) ${hc.fade}%, rgba(0,0,0,0.38) ${fMid}%, rgba(0,0,0,0) 100%)`;
       const mMaskCss = `linear-gradient(to bottom, rgba(0,0,0,0.96) 0%, rgba(0,0,0,1) 10%, rgba(0,0,0,0.94) ${hc.mFade}%, rgba(0,0,0,0) 100%)`;
       const vigCss = `linear-gradient(to right, rgba(18,24,38,0.42) 0%, rgba(18,24,38,0) 10%, rgba(18,24,38,0) ${Math.max(15, hc.fade - 18)}%, rgba(18,24,38,0.62) ${Math.max(30, hc.fade + 2)}%, rgba(18,24,38,0.98) ${Math.min(76, hc.fade + 14)}%, rgba(18,24,38,1) ${Math.min(86, hc.fade + 22)}%), linear-gradient(to bottom, rgba(18,24,38,0.52) 0%, rgba(18,24,38,0) 18%, rgba(18,24,38,0) 80%, rgba(18,24,38,0.65) 100%)`;
-      const mobileVars = `--hero-m-h:${hc.mHeight}px;--hero-m-fit:${hc.mFit};--hero-m-pos:${hc.mPosX}% ${hc.mPosY}%;--hero-m-mask:${mMaskCss};`;
+      const mobileVars = `--hero-tx:${hc.textX}%;--hero-ty:${hc.textY}px;--hero-m-h:${hc.mHeight}px;--hero-m-fit:${hc.mFit};--hero-m-pos:${hc.mPosX}% ${hc.mPosY}%;--hero-m-mask:${mMaskCss};--hero-m-ty:${hc.mTextY}px;`;
 
       const heroInner = `
         <div class="eyebrow">Together With Their Families</div>
@@ -560,6 +564,14 @@
                 <label class="field-lbl">Desktop Horizontal Shift (posX): <strong id="ht-x">${hc.posX}</strong>%</label>
                 <input type="range" min="0" max="100" value="${hc.posX}" style="width:100%" oninput="updateHeroDraft('hero_pos_x', this.value, false)" />
               </div>
+              <div>
+                <label class="field-lbl">Desktop Text Overlap X: <strong id="ht-tx">${hc.textX}</strong>% <span class="muted">(left ← → right)</span></label>
+                <input type="range" min="-35" max="15" value="${hc.textX}" style="width:100%" oninput="updateHeroDraft('hero_text_x', this.value, false)" />
+              </div>
+              <div>
+                <label class="field-lbl">Desktop Text Position Y: <strong id="ht-ty">${hc.textY}</strong>px <span class="muted">(up ↑ ↓ down)</span></label>
+                <input type="range" min="-90" max="90" value="${hc.textY}" style="width:100%" oninput="updateHeroDraft('hero_text_y', this.value, false)" />
+              </div>
             ` : `
               <div>
                 <label class="field-lbl">Mobile Fit Mode</label>
@@ -583,6 +595,10 @@
               <div>
                 <label class="field-lbl">Mobile Horizontal Shift (posX): <strong id="ht-mx">${hc.mPosX}</strong>%</label>
                 <input type="range" min="0" max="100" value="${hc.mPosX}" style="width:100%" oninput="updateHeroDraft('hero_m_pos_x', this.value, false)" />
+              </div>
+              <div>
+                <label class="field-lbl">Mobile Text Overlap: <strong id="ht-mty">${hc.mTextY}</strong>px <span class="muted">(more negative = higher over video)</span></label>
+                <input type="range" min="-200" max="40" value="${hc.mTextY}" style="width:100%" oninput="updateHeroDraft('hero_m_text_y', this.value, false)" />
               </div>
             `}
           </div>
@@ -1459,11 +1475,14 @@
           hero_pos_y: String(hc.posY),
           hero_fit: hc.fit,
           hero_fade: String(hc.fade),
+          hero_text_x: String(hc.textX),
+          hero_text_y: String(hc.textY),
           hero_m_height: String(hc.mHeight),
           hero_m_pos_x: String(hc.mPosX),
           hero_m_pos_y: String(hc.mPosY),
           hero_m_fit: hc.mFit,
           hero_m_fade: String(hc.mFade),
+          hero_m_text_y: String(hc.mTextY),
         };
       }
       renderPage();
@@ -1476,17 +1495,21 @@
       const hc = getHeroConfig();
       const setTxt = (id, t) => { const e = document.getElementById(id); if (e) e.textContent = t; };
       setTxt("ht-h", hc.height); setTxt("ht-w", hc.width); setTxt("ht-f", hc.fade); setTxt("ht-y", hc.posY); setTxt("ht-x", hc.posX);
-      setTxt("ht-mh", hc.mHeight); setTxt("ht-mf", hc.mFade); setTxt("ht-my", hc.mPosY); setTxt("ht-mx", hc.mPosX);
+      setTxt("ht-tx", hc.textX); setTxt("ht-ty", hc.textY);
+      setTxt("ht-mh", hc.mHeight); setTxt("ht-mf", hc.mFade); setTxt("ht-my", hc.mPosY); setTxt("ht-mx", hc.mPosX); setTxt("ht-mty", hc.mTextY);
       const banner = document.getElementById("hero-banner-el");
       const layer = document.getElementById("hero-layer-el");
       const vig = document.getElementById("hero-vig-el");
       const mediaEl = document.getElementById("hero-video-el") || document.getElementById("hero-img-el");
       if (banner) {
         banner.style.minHeight = `${hc.height}px`;
+        banner.style.setProperty("--hero-tx", `${hc.textX}%`);
+        banner.style.setProperty("--hero-ty", `${hc.textY}px`);
         banner.style.setProperty("--hero-m-h", `${hc.mHeight}px`);
         banner.style.setProperty("--hero-m-fit", hc.mFit);
         banner.style.setProperty("--hero-m-pos", `${hc.mPosX}% ${hc.mPosY}%`);
         banner.style.setProperty("--hero-m-mask", `linear-gradient(to bottom, rgba(0,0,0,0.96) 0%, rgba(0,0,0,1) 10%, rgba(0,0,0,0.94) ${hc.mFade}%, rgba(0,0,0,0) 100%)`);
+        banner.style.setProperty("--hero-m-ty", `${hc.mTextY}px`);
       }
       if (layer) {
         layer.style.width = `${hc.width}%`;
