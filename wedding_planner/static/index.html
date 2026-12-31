@@ -1177,6 +1177,73 @@
             <button class="btn btn-primary" style="margin-top:12px" onclick="saveSettings()">Save Settings</button>
           </div>
         `;
+      } else if (t === "messages") {
+        const m = state.messagesData || { messages: [], twilio: {} };
+        const tw = m.twilio || {};
+        content = `
+          <div class="card" style="margin-bottom:12px">
+            <h3 style="margin:0 0 8px">💬 Twilio SMS &amp; WhatsApp Setup</h3>
+            <div class="small muted" style="margin-bottom:10px">Stored locally in your Home Assistant database (never pushed to GitHub). Paste this Webhook URL into Twilio under <strong>Phone Numbers → Messaging</strong> &amp; <strong>WhatsApp Sender</strong>:</div>
+            <div class="row" style="margin-bottom:12px">
+              <input class="input" readonly value="${esc(tw.webhook_url || "https://www.michoandgigi.com/api/webhooks/twilio")}" style="flex:1;font-family:monospace;font-size:12px" />
+              <button class="btn btn-sm" onclick="navigator.clipboard.writeText('${esc(tw.webhook_url || "https://www.michoandgigi.com/api/webhooks/twilio")}');toast('Webhook URL copied!')">Copy</button>
+            </div>
+            <div class="field-grid">
+              <div><label class="field-lbl">Twilio Account SID</label><input id="tw-sid" class="input" placeholder="AC..." value="${esc(tw.account_sid || "")}" /></div>
+              <div><label class="field-lbl">Twilio Auth Token ${tw.has_auth_token ? "<span class='pill pill-green'>Saved</span>" : ""}</label><input id="tw-tok" type="password" class="input" placeholder="${tw.has_auth_token ? "Leave blank to keep saved token" : "Paste Auth Token"}" /></div>
+              <div><label class="field-lbl">SMS From Number (E.164)</label><input id="tw-sms" class="input" placeholder="+18885551234" value="${esc(tw.sms_from || "")}" /></div>
+              <div><label class="field-lbl">WhatsApp From Number</label><input id="tw-wa" class="input" placeholder="+14155238886 or your Toll-Free #" value="${esc(tw.whatsapp_from || "")}" /></div>
+            </div>
+            <button class="btn btn-primary" style="margin-top:10px" onclick="saveTwilioSettings()">Save Twilio Settings</button>
+          </div>
+          <div class="card" style="margin-bottom:12px">
+            <h3 style="margin:0 0 8px">📣 Send Update / Broadcast</h3>
+            <div class="small muted" style="margin-bottom:8px">Use <code>{name}</code> for Invitation Name and <code>{rsvp_link}</code> for their personal 1-tap RSVP link.</div>
+            <div class="field-grid" style="margin-bottom:8px">
+              <div>
+                <label class="field-lbl">Audience (invitations with phone #)</label>
+                <select id="bc-aud" class="input">
+                  <option value="single">Single Phone Number (Test / Individual)</option>
+                  <option value="pending">Pending RSVPs</option>
+                  <option value="attending">Attending Guests</option>
+                  <option value="lebanon">Lebanon Invited</option>
+                  <option value="cleveland">Cleveland Invited</option>
+                  <option value="all">All Invitations with Phone #</option>
+                </select>
+              </div>
+              <div>
+                <label class="field-lbl">Channel</label>
+                <select id="bc-ch" class="input">
+                  <option value="sms">SMS</option>
+                  <option value="whatsapp">WhatsApp</option>
+                </select>
+              </div>
+            </div>
+            <div style="margin-bottom:8px"><label class="field-lbl">Single Phone # (only used when Audience = Single)</label><input id="bc-to" class="input" placeholder="+12165551234 or +961..." /></div>
+            <div style="margin-bottom:8px"><label class="field-lbl">Message</label><textarea id="bc-body" class="input" rows="3" placeholder="Micho &amp; Gigi Wedding: Hi {name}! Confirm or update your RSVP anytime at {rsvp_link}. Reply STOP to opt out."></textarea></div>
+            <button class="btn btn-primary" onclick="sendMessagesAction()">Send Message(s)</button>
+          </div>
+          <div class="card">
+            <div class="between" style="margin-bottom:10px">
+              <strong>📥 SMS &amp; WhatsApp Log</strong>
+              <button class="btn btn-sm" onclick="loadMessages().then(renderPage)">↻ Refresh</button>
+            </div>
+            ${(m.messages || []).length === 0 ? `<div class="muted small">No SMS or WhatsApp messages yet.</div>` : m.messages.map(msg => `
+              <div style="border-bottom:1px solid var(--border);padding:8px 0;font-size:12px">
+                <div class="between">
+                  <div class="row">
+                    <span class="pill ${msg.direction === "inbound" ? "pill-green" : "pill-blue"}">${msg.direction === "inbound" ? "⬇ IN" : "⬆ OUT"} • ${esc((msg.channel || "sms").toUpperCase())}</span>
+                    <strong>${esc(msg.invitation_name || (msg.direction === "inbound" ? msg.from_number : msg.to_number))}</strong>
+                    <span class="muted">${esc(msg.direction === "inbound" ? msg.from_number : msg.to_number)}</span>
+                  </div>
+                  <span class="muted">${esc(new Date(msg.timestamp).toLocaleString())}</span>
+                </div>
+                <div style="margin-top:4px;white-space:pre-wrap">${esc(msg.body)}</div>
+                ${msg.status && msg.status.startsWith("error") ? `<div style="color:#f87171;margin-top:2px">${esc(msg.status)}</div>` : ""}
+              </div>
+            `).join("")}
+          </div>
+        `;
       } else if (t === "traffic") {
         const tr = state.traffic || { summary: {}, visits: [] };
         const ts = tr.summary || {};
@@ -1233,6 +1300,7 @@
           <button class="btn btn-sm ${t === "groups" ? "btn-primary" : ""}" onclick="state.adminTab='groups';renderPage()">🛡️ User Groups</button>
           <button class="btn btn-sm ${t === "users" ? "btn-primary" : ""}" onclick="state.adminTab='users';renderPage()">👥 Users</button>
           <button class="btn btn-sm ${t === "settings" ? "btn-primary" : ""}" onclick="state.adminTab='settings';renderPage()">⚙️ Site Settings</button>
+          <button class="btn btn-sm ${t === "messages" ? "btn-primary" : ""}" onclick="state.adminTab='messages';loadMessages().then(renderPage)">💬 Messages</button>
           <button class="btn btn-sm ${t === "traffic" ? "btn-primary" : ""}" onclick="state.adminTab='traffic';loadTraffic().then(renderPage)">📊 Traffic</button>
           <button class="btn btn-sm ${t === "audit" ? "btn-primary" : ""}" onclick="state.adminTab='audit';loadAudit().then(renderPage)">📜 Audit Log</button>
         </div>
@@ -1851,6 +1919,57 @@
     async function deleteUser(uid) {
       if (!confirm("Delete this user account?")) return;
       try { await api(`api/admin/users/${uid}`, { method: "DELETE" }); toast("User deleted"); await loadAdmin(); renderPage(); } catch (e) { toast(e.message); }
+    }
+
+    async function loadMessages() {
+      try { state.messagesData = await api("api/admin/messages"); } catch (e) { toast(e.message); }
+    }
+
+    async function saveTwilioSettings() {
+      try {
+        await api("api/admin/twilio", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            account_sid: document.getElementById("tw-sid").value,
+            auth_token: document.getElementById("tw-tok").value,
+            sms_from: document.getElementById("tw-sms").value,
+            whatsapp_from: document.getElementById("tw-wa").value,
+          }),
+        });
+        toast("Twilio settings saved!");
+        await loadMessages();
+        renderPage();
+      } catch (e) { toast(e.message); }
+    }
+
+    async function sendMessagesAction() {
+      const aud = document.getElementById("bc-aud").value;
+      const channel = document.getElementById("bc-ch").value;
+      const body = document.getElementById("bc-body").value.trim();
+      if (!body) return toast("Enter a message first");
+      try {
+        if (aud === "single") {
+          const to = document.getElementById("bc-to").value.trim();
+          if (!to) return toast("Enter a phone number");
+          await api("api/admin/messages/send", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ to, channel, body }),
+          });
+          toast("Message sent!");
+        } else {
+          if (!confirm(`Send this ${channel.toUpperCase()} message to all '${aud}' invitations with a phone number?`)) return;
+          const res = await api("api/admin/messages/broadcast", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ audience: aud, channel, body }),
+          });
+          toast(`Sent: ${res.sent}, Failed: ${res.failed}`);
+        }
+        await loadMessages();
+        renderPage();
+      } catch (e) { toast(e.message); }
     }
 
     async function saveSettings() {
