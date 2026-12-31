@@ -746,7 +746,7 @@ def record_visit(request: Request, user: dict, path: str, invitation_name: str =
 
 # ---------- Page & Static Routes ----------
 
-@app.get("/", response_class=HTMLResponse)
+@app.api_route("/", methods=["GET", "HEAD"], response_class=HTMLResponse)
 @app.get("/r/{code}", response_class=HTMLResponse)
 @app.get("/rsvp", response_class=HTMLResponse)
 @app.get("/photos", response_class=HTMLResponse)
