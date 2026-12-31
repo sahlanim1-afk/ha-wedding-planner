@@ -1,6 +1,8 @@
+import base64
 import csv
 import hashlib
 import hmac
+import html as html_lib
 import io
 import json
 import os
@@ -9,6 +11,7 @@ import secrets
 import sqlite3
 import string
 import threading
+import urllib.parse
 import urllib.request
 from datetime import datetime
 from pathlib import Path
@@ -56,6 +59,10 @@ DEFAULT_SETTINGS = {
     "cleveland_details": "Stateside celebration & reception in Cleveland, Ohio for family and friends.",
     "whatsapp_number": "",
     "sms_number": "",
+    "twilio_account_sid": "",
+    "twilio_auth_token": "",
+    "twilio_sms_from": "",
+    "twilio_whatsapp_from": "",
     "auto_approve_photos": "1",
     "engagement_album_visibility": "helpers",
     "hero_media_mode": "video",
@@ -267,6 +274,22 @@ def init_db() -> None:
         )
         """
     )
+    cur.execute(
+        """
+        CREATE TABLE IF NOT EXISTS messages_log (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            timestamp TEXT NOT NULL,
+            direction TEXT NOT NULL DEFAULT 'inbound',
+            channel TEXT NOT NULL DEFAULT 'sms',
+            from_number TEXT NOT NULL DEFAULT '',
+            to_number TEXT NOT NULL DEFAULT '',
+            body TEXT NOT NULL DEFAULT '',
+            invitation_id INTEGER,
+            invitation_name TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'received'
+        )
+        """
+    )
 
     # Non-destructive migrations from v1/v2 -> v3
     ensure_column(conn, "invitations", "address", "TEXT NOT NULL DEFAULT ''")
@@ -363,10 +386,16 @@ def load_options_users() -> list[dict]:
     return []
 
 
-def get_settings(conn: sqlite3.Connection) -> dict:
+SECRET_SETTING_KEYS = {"twilio_account_sid", "twilio_auth_token", "twilio_sms_from", "twilio_whatsapp_from"}
+
+
+def get_settings(conn: sqlite3.Connection, include_secrets: bool = False) -> dict:
     out = dict(DEFAULT_SETTINGS)
     for r in conn.execute("SELECT key, value FROM site_settings").fetchall():
         out[r["key"]] = r["value"]
+    if not include_secrets:
+        for sk in SECRET_SETTING_KEYS:
+            out.pop(sk, None)
     return out
 
 
@@ -738,6 +767,104 @@ async def root(request: Request, code: Optional[str] = None, user: dict = Depend
 @app.get("/manifest.json")
 async def manifest():
     return FileResponse(STATIC_DIR / "manifest.json", media_type="application/manifest+json")
+
+
+def _legal_page_html(title: str, body_html: str) -> HTMLResponse:
+    return HTMLResponse(
+        f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{html_lib.escape(title)} — Michel &amp; Georgette Wedding</title>
+<style>
+body{{margin:0;background:#0b1020;color:#e5e7eb;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;line-height:1.6}}
+.wrap{{max-width:760px;margin:0 auto;padding:32px 20px 60px}}
+.card{{background:#131a2e;border:1px solid #26314f;border-radius:16px;padding:24px;margin-top:16px}}
+h1{{color:#f5d061;margin:0 0 8px;font-size:26px}} h2{{color:#93c5fd;margin:20px 0 8px;font-size:18px}}
+a{{color:#f5d061}} .muted{{color:#9ca3af;font-size:14px}}
+.box{{background:#0b1020;border:1px solid #334155;border-radius:12px;padding:16px;margin:14px 0}}
+.btn{{display:inline-block;background:#f5d061;color:#111827;font-weight:700;padding:10px 18px;border-radius:10px;text-decoration:none;margin-top:8px}}
+</style></head><body><div class="wrap">
+<a href="/" style="text-decoration:none;font-size:14px">← Back to Michel &amp; Georgette Wedding (www.michoandgigi.com)</a>
+<div class="card">{body_html}</div>
+<p class="muted" style="margin-top:18px;text-align:center">
+  <a href="/sms-opt-in">SMS &amp; WhatsApp Opt-In</a> • <a href="/terms">Terms &amp; Conditions</a> • <a href="/privacy">Privacy Policy</a> • <a href="/rsvp">Online RSVP</a>
+</p></div></body></html>"""
+    )
+
+
+@app.get("/sms-opt-in", response_class=HTMLResponse)
+async def sms_opt_in_page():
+    conn = get_db()
+    s = get_settings(conn)
+    conn.close()
+    num = html_lib.escape(s.get("sms_number") or s.get("whatsapp_number") or "our dedicated wedding SMS/WhatsApp number")
+    return _legal_page_html(
+        "SMS & WhatsApp Opt-In",
+        f"""
+        <h1>SMS &amp; WhatsApp Messaging Opt-In</h1>
+        <p class="muted">Program Name: <strong>Micho &amp; Gigi Wedding Updates &amp; RSVP</strong> (Michel Sahlani • www.michoandgigi.com)</p>
+        <h2>How Guests Opt In</h2>
+        <p>Invited family and friends of Michel &amp; Georgette's wedding opt in to receive SMS and/or WhatsApp messages in one of two ways:</p>
+        <ol>
+          <li><strong>Text-to-Opt-In:</strong> By voluntarily texting or sending a WhatsApp message (such as <code>YES</code>, <code>RSVP</code>, <code>INFO</code>, or their personal 6-character invitation code) to <strong>{num}</strong> as printed on their wedding invitation.</li>
+          <li><strong>Website RSVP Consent:</strong> By voluntarily submitting their RSVP and phone number on <a href="https://www.michoandgigi.com/rsvp">https://www.michoandgigi.com/rsvp</a> and checking the SMS/WhatsApp consent box below.</li>
+        </ol>
+        <div class="box">
+          <strong>Web Opt-In Consent Disclosure (shown to guests):</strong>
+          <p style="margin:8px 0"><label><input type="checkbox" disabled checked/> I consent to receive wedding RSVP confirmations, event schedule reminders, and venue updates via SMS and/or WhatsApp from <strong>Micho &amp; Gigi Wedding</strong> (Michel Sahlani). Message frequency varies (typically 1–5 messages total before and during the wedding). Message &amp; data rates may apply. Reply <strong>STOP</strong> to opt out at any time, or <strong>HELP</strong> for assistance. View our <a href="/privacy">Privacy Policy</a> and <a href="/terms">Terms &amp; Conditions</a>.</label></p>
+        </div>
+        <h2>Sample Messages</h2>
+        <ul>
+          <li><em>RSVP Confirmation:</em> "Micho &amp; Gigi Wedding: Hi Sayed! Thanks for confirming your RSVP for our wedding on Aug 7, 2027. View details or update your response anytime at https://www.michoandgigi.com/r/SDXLTW. Reply HELP for info or STOP to opt out."</li>
+          <li><em>Event Reminder:</em> "Micho &amp; Gigi Wedding: Reminder — our Lebanon ceremony begins at 4:00 PM on Aug 7, 2027. Details &amp; directions: https://www.michoandgigi.com. Reply STOP to opt out."</li>
+        </ul>
+        <h2>Opt-Out &amp; Support</h2>
+        <p>Reply <strong>STOP</strong> at any time to immediately unsubscribe from all SMS/WhatsApp notifications. Reply <strong>HELP</strong> for event info or contact Michel Sahlani at <a href="mailto:sahlanim1@gmail.com">sahlanim1@gmail.com</a>.</p>
+        <a class="btn" href="/rsvp">Go to Wedding RSVP →</a>
+        """,
+    )
+
+
+@app.get("/terms", response_class=HTMLResponse)
+async def terms_page():
+    return _legal_page_html(
+        "Terms & Conditions",
+        """
+        <h1>Terms &amp; Conditions</h1>
+        <p class="muted">Effective Date: December 2026 • Michel Sahlani (Micho &amp; Gigi Wedding • www.michoandgigi.com)</p>
+        <h2>1. Program Description</h2>
+        <p><strong>Micho &amp; Gigi Wedding</strong> provides personal, non-commercial SMS and WhatsApp messaging exclusively to invited family and friends of Michel &amp; Georgette's wedding (August 7, 2027 in Lebanon and the Cleveland, Ohio reception). Messages include RSVP confirmations, event schedules, venue/travel updates, and photo-sharing links.</p>
+        <h2>2. Message Frequency &amp; Rates</h2>
+        <p>Message frequency varies based on guest interaction and wedding milestones (typically 1–5 messages total). <strong>Message and data rates may apply</strong> depending on your mobile carrier plan.</p>
+        <h2>3. Opt-Out Instructions</h2>
+        <p>You may opt out of receiving messages at any time by replying <strong>STOP</strong>. After sending STOP, you will receive one final confirmation message and no further messages will be sent unless you opt back in.</p>
+        <h2>4. Help &amp; Support</h2>
+        <p>For assistance, reply <strong>HELP</strong> to any message or email <a href="mailto:sahlanim1@gmail.com">sahlanim1@gmail.com</a>.</p>
+        <h2>5. Carrier Disclaimer</h2>
+        <p>Mobile carriers are not liable for delayed or undelivered messages.</p>
+        <h2>6. Privacy</h2>
+        <p>Your information is used solely for wedding planning and guest communication. Please review our <a href="/privacy">Privacy Policy</a>.</p>
+        """,
+    )
+
+
+@app.get("/privacy", response_class=HTMLResponse)
+async def privacy_page():
+    return _legal_page_html(
+        "Privacy Policy",
+        """
+        <h1>Privacy Policy</h1>
+        <p class="muted">Effective Date: December 2026 • Michel Sahlani (Micho &amp; Gigi Wedding • www.michoandgigi.com)</p>
+        <h2>1. Information We Collect</h2>
+        <p>When invited guests RSVP or message <strong>Micho &amp; Gigi Wedding</strong>, we collect only the information voluntarily provided for wedding coordination: guest names, RSVP attendance status, optional email/mailing address, phone number, and any wedding photos/notes you choose to share.</p>
+        <h2>2. How We Use Your Information</h2>
+        <p>Information is used strictly to manage our wedding guest list, seating, RSVP confirmations, and event schedule updates for our Lebanon wedding and Cleveland reception.</p>
+        <h2>3. SMS &amp; Mobile Information Sharing Policy</h2>
+        <div class="box">
+          <strong>No mobile information, phone numbers, or SMS/WhatsApp opt-in consent data will ever be shared with, sold to, or rented to third parties or affiliates for marketing or promotional purposes.</strong> All the above categories exclude text messaging originator opt-in data and consent; this information will not be shared with any third parties.
+        </div>
+        <h2>4. Data Retention &amp; Deletion</h2>
+        <p>All guest data is self-hosted privately by Michel &amp; Georgette. You may request deletion of your contact information or opt out of SMS/WhatsApp at any time by replying <strong>STOP</strong> or emailing <a href="mailto:sahlanim1@gmail.com">sahlanim1@gmail.com</a>.</p>
+        """,
+    )
 
 
 # ---------- Auth Routes ----------
@@ -1917,6 +2044,327 @@ async def clear_traffic(user: dict = Depends(require_perm("can_manage_users"))):
     conn.commit()
     conn.close()
     return {"ok": True}
+
+
+def _format_time_12h(hhmm: str) -> str:
+    if not hhmm or ":" not in hhmm:
+        return hhmm or ""
+    try:
+        h, m = map(int, hhmm.split(":")[:2])
+        ampm = "PM" if h >= 12 else "AM"
+        h12 = h % 12 or 12
+        return f"{h12}:{m:02d} {ampm}"
+    except Exception:
+        return hhmm
+
+
+def _send_twilio_message(settings: dict, to_number: str, body: str, channel: str = "sms") -> tuple[bool, str]:
+    sid = (settings.get("twilio_account_sid") or "").strip()
+    token = (settings.get("twilio_auth_token") or "").strip()
+    if not sid or not token:
+        return False, "Twilio Account SID and Auth Token are not configured yet"
+    ch = "whatsapp" if channel == "whatsapp" else "sms"
+    from_num = (settings.get("twilio_whatsapp_from") if ch == "whatsapp" else settings.get("twilio_sms_from")) or ""
+    from_num = from_num.strip()
+    if not from_num:
+        return False, f"Twilio {ch.upper()} From number is not configured"
+    to_clean = to_number.strip()
+    if not to_clean.startswith("+") and not to_clean.startswith("whatsapp:"):
+        digits = normalize_phone(to_clean)
+        to_clean = f"+1{digits}" if len(digits) == 10 else f"+{digits}"
+    if ch == "whatsapp":
+        if not from_num.startswith("whatsapp:"):
+            from_num = f"whatsapp:{from_num}"
+        if not to_clean.startswith("whatsapp:"):
+            to_clean = f"whatsapp:{to_clean}"
+    else:
+        from_num = from_num.replace("whatsapp:", "")
+        to_clean = to_clean.replace("whatsapp:", "")
+
+    url = f"https://api.twilio.com/2010-04-01/Accounts/{sid}/Messages.json"
+    data = urllib.parse.urlencode({"From": from_num, "To": to_clean, "Body": body}).encode("utf-8")
+    auth = base64.b64encode(f"{sid}:{token}".encode("utf-8")).decode("ascii")
+    req = urllib.request.Request(url, data=data, method="POST")
+    req.add_header("Authorization", f"Basic {auth}")
+    req.add_header("Content-Type", "application/x-www-form-urlencoded")
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            res = json.loads(resp.read().decode("utf-8"))
+            return True, str(res.get("sid") or "sent")
+    except urllib.error.HTTPError as e:
+        err_txt = e.read().decode("utf-8", errors="ignore")[:240]
+        return False, f"Twilio HTTP {e.code}: {err_txt}"
+    except Exception as e:
+        return False, str(e)
+
+
+def _match_invitation_by_phone_or_code(conn: sqlite3.Connection, sender_digits: str, body: str):
+    # 1. Check for 6-char RSVP code in message
+    for tok in re.findall(r"\b[A-Z0-9]{6}\b", (body or "").upper()):
+        inv = conn.execute("SELECT * FROM invitations WHERE upper(rsvp_code) = ?", (tok,)).fetchone()
+        if inv:
+            return inv
+    # 2. Match by invitation phone or guest phone (last 7 digits)
+    if len(sender_digits) >= 7:
+        tail = sender_digits[-7:]
+        for ir in conn.execute("SELECT * FROM invitations WHERE phone != ''").fetchall():
+            if normalize_phone(ir["phone"]).endswith(tail):
+                return ir
+        for g in conn.execute("SELECT invitation_id, phone FROM guests WHERE phone != ''").fetchall():
+            if normalize_phone(g["phone"]).endswith(tail):
+                return conn.execute("SELECT * FROM invitations WHERE id = ?", (g["invitation_id"],)).fetchone()
+    return None
+
+
+@app.post("/api/webhooks/twilio")
+async def twilio_webhook(request: Request):
+    """Native Twilio SMS & WhatsApp webhook returning TwiML XML."""
+    form = await request.form()
+    raw_from = str(form.get("From") or "").strip()
+    raw_to = str(form.get("To") or "").strip()
+    raw_body = str(form.get("Body") or "").strip()
+    channel = "whatsapp" if raw_from.lower().startswith("whatsapp:") else "sms"
+    sender_digits = normalize_phone(raw_from)
+
+    conn = get_db()
+    settings = get_settings(conn, include_secrets=False)
+    base_url = (settings.get("primary_url") or "https://www.michoandgigi.com").rstrip("/")
+    couple = settings.get("couple_names") or "Micho & Gigi"
+    inv = _match_invitation_by_phone_or_code(conn, sender_digits, raw_body)
+
+    now_iso = datetime.utcnow().isoformat() + "Z"
+    conn.execute(
+        """
+        INSERT INTO messages_log (timestamp, direction, channel, from_number, to_number, body, invitation_id, invitation_name, status)
+        VALUES (?, 'inbound', ?, ?, ?, ?, ?, ?, 'received')
+        """,
+        (now_iso, channel, raw_from, raw_to, raw_body, inv["id"] if inv else None, inv["invitation_name"] if inv else ""),
+    )
+
+    upper = raw_body.upper().strip()
+    reply = ""
+
+    if upper in ("STOP", "UNSUBSCRIBE", "CANCEL", "END", "QUIT"):
+        reply = f"{couple} Wedding: You've been unsubscribed from wedding texts. Reply START anytime to rejoin."
+    elif upper in ("HELP", "MENU", "?"):
+        reply = (
+            f"{couple} Wedding Concierge:\n"
+            "• Reply YES or NO to RSVP (or LEBANON YES / CLEVELAND YES)\n"
+            "• Reply INFO for dates, times & venues\n"
+            "• Reply PHOTOS for our photo gallery\n"
+            "• Reply STATUS to check your RSVP\n"
+            f"• Online: {base_url}/rsvp\n"
+            "Reply STOP to opt out."
+        )
+    elif any(k in upper for k in ("INFO", "DATE", "TIME", "VENUE", "WHERE", "WHEN", "DIRECTIONS", "LOCATION")):
+        leb_t = _format_time_12h(settings.get("lebanon_ceremony_time") or settings.get("lebanon_time") or "16:00")
+        lines = [f"{couple} Wedding Info:"]
+        leb_line = f"Lebanon: {settings.get('lebanon_date') or 'Aug 7, 2027'} at {leb_t}"
+        if settings.get("lebanon_ceremony_venue"):
+            leb_line += f" — {settings['lebanon_ceremony_venue']}"
+        if settings.get("lebanon_ceremony_address"):
+            leb_line += f" ({settings['lebanon_ceremony_address']})"
+        lines.append(leb_line)
+        if settings.get("lebanon_reception_venue"):
+            rec = f"Lebanon Reception: {settings['lebanon_reception_venue']}"
+            if settings.get("lebanon_reception_time"):
+                rec += f" at {_format_time_12h(settings['lebanon_reception_time'])}"
+            lines.append(rec)
+        cle_line = f"Cleveland Reception: {settings.get('cleveland_date') or 'TBD'}"
+        if settings.get("cleveland_reception_venue"):
+            cle_line += f" — {settings['cleveland_reception_venue']}"
+        lines.append(cle_line)
+        lines.append(f"Full details: {base_url}")
+        reply = "\n".join(lines)
+    elif "PHOTO" in upper or "PICTURE" in upper or "VIDEO" in upper:
+        reply = f"Share & view wedding photos and videos here: {base_url}/photos"
+    elif "STATUS" in upper:
+        if inv:
+            guests = conn.execute("SELECT first_name, last_name, lebanon_rsvp, cleveland_rsvp FROM guests WHERE invitation_id = ? ORDER BY sort_order, id", (inv["id"],)).fetchall()
+            g_lines = [f"- {g['first_name']} {g['last_name']}".strip() + f" (LB: {g['lebanon_rsvp']}" + (f", CLE: {g['cleveland_rsvp']}" if inv["cleveland_invited"] else "") + ")" for g in guests[:10]]
+            reply = f"RSVP for {inv['invitation_name']}:\n" + "\n".join(g_lines) + f"\nUpdate anytime: {base_url}/r/{inv['rsvp_code']}"
+        else:
+            reply = f"We couldn't match your phone number yet. Text your 6-character RSVP code or visit {base_url}/rsvp."
+    else:
+        # Check for RSVP intent (YES / NO / MAYBE)
+        status = None
+        if re.search(r"\b(YES|Y|ATTENDING|COMING|ACCEPT)\b", upper):
+            status = "attending"
+        elif re.search(r"\b(NO|N|DECLINE|DECLINED|CANT|CAN'T|UNABLE)\b", upper):
+            status = "declined"
+        elif re.search(r"\b(MAYBE|UNSURE)\b", upper):
+            status = "maybe"
+
+        if status and inv:
+            want_leb = "LEBANON" in upper or "LB" in upper or "BOTH" in upper
+            want_cle = "CLEVELAND" in upper or "CLE" in upper or "BOTH" in upper
+            if not want_leb and not want_cle:
+                want_leb = bool(inv["lebanon_invited"])
+                want_cle = bool(inv["cleveland_invited"])
+            updated_evs = []
+            if want_leb and inv["lebanon_invited"]:
+                conn.execute("UPDATE guests SET lebanon_rsvp = ? WHERE invitation_id = ?", (status, inv["id"]))
+                updated_evs.append("Lebanon")
+            if want_cle and inv["cleveland_invited"]:
+                conn.execute("UPDATE guests SET cleveland_rsvp = ? WHERE invitation_id = ?", (status, inv["id"]))
+                updated_evs.append("Cleveland")
+            ev_txt = " & ".join(updated_evs) or "Wedding"
+            log_change(
+                conn,
+                f"{channel.upper()} ({inv['invitation_name']})",
+                "rsvp",
+                "invitation",
+                inv["id"],
+                f"{channel.upper()} RSVP '{status}' for {ev_txt} ({inv['invitation_name']})",
+                f"Message: {raw_body}",
+            )
+            reply = (
+                f"{couple} Wedding: Thank you, {inv['invitation_name']}! "
+                f"We've marked your party as {status.title()} for {ev_txt}. "
+                f"To edit individual guest names or details: {base_url}/r/{inv['rsvp_code']}"
+            )
+        elif inv:
+            reply = (
+                f"Thanks for messaging {couple} Wedding, {inv['invitation_name']}! "
+                f"We've received your note. Reply YES/NO to RSVP, INFO for event details, or manage your invitation here: {base_url}/r/{inv['rsvp_code']}"
+            )
+        else:
+            reply = (
+                f"Hi from {couple} Wedding! We received your message. "
+                f"To RSVP by text, reply with your 6-character RSVP code + YES/NO, reply INFO for wedding details, or visit {base_url}/rsvp."
+            )
+
+    conn.execute(
+        """
+        INSERT INTO messages_log (timestamp, direction, channel, from_number, to_number, body, invitation_id, invitation_name, status)
+        VALUES (?, 'outbound', ?, ?, ?, ?, ?, ?, 'replied')
+        """,
+        (datetime.utcnow().isoformat() + "Z", channel, raw_to, raw_from, reply, inv["id"] if inv else None, inv["invitation_name"] if inv else ""),
+    )
+    conn.commit()
+    conn.close()
+
+    twiml = f'<?xml version="1.0" encoding="UTF-8"?><Response><Message>{html_lib.escape(reply)}</Message></Response>'
+    return Response(content=twiml, media_type="application/xml")
+
+
+@app.get("/api/admin/messages")
+async def admin_get_messages(limit: int = 100, user: dict = Depends(require_perm("can_manage_users"))):
+    conn = get_db()
+    rows = [dict(r) for r in conn.execute("SELECT * FROM messages_log ORDER BY id DESC LIMIT ?", (min(limit, 500),)).fetchall()]
+    s = get_settings(conn, include_secrets=True)
+    conn.close()
+    tok = s.get("twilio_auth_token") or ""
+    return {
+        "messages": rows,
+        "twilio": {
+            "account_sid": s.get("twilio_account_sid") or "",
+            "has_auth_token": bool(tok),
+            "sms_from": s.get("twilio_sms_from") or "",
+            "whatsapp_from": s.get("twilio_whatsapp_from") or "",
+            "webhook_url": f"{(s.get('primary_url') or 'https://www.michoandgigi.com').rstrip('/')}/api/webhooks/twilio",
+        },
+    }
+
+
+@app.put("/api/admin/twilio")
+async def admin_save_twilio(payload: dict, user: dict = Depends(require_perm("can_manage_users"))):
+    conn = get_db()
+    mapping = {
+        "account_sid": "twilio_account_sid",
+        "auth_token": "twilio_auth_token",
+        "sms_from": "twilio_sms_from",
+        "whatsapp_from": "twilio_whatsapp_from",
+    }
+    for pk, sk in mapping.items():
+        if pk in payload:
+            val = str(payload.get(pk) or "").strip()
+            if pk == "auth_token" and not val:
+                continue  # keep existing token if blank
+            conn.execute("INSERT OR REPLACE INTO site_settings (key, value) VALUES (?, ?)", (sk, val))
+    if payload.get("sms_from"):
+        conn.execute("INSERT OR REPLACE INTO site_settings (key, value) VALUES ('sms_number', ?)", (str(payload["sms_from"]).strip(),))
+    if payload.get("whatsapp_from"):
+        conn.execute("INSERT OR REPLACE INTO site_settings (key, value) VALUES ('whatsapp_number', ?)", (str(payload["whatsapp_from"]).replace("whatsapp:", "").strip(),))
+    log_change(conn, user["display_name"], "update", "settings", "twilio", "Updated Twilio SMS/WhatsApp settings")
+    conn.commit()
+    conn.close()
+    return {"ok": True}
+
+
+@app.post("/api/admin/messages/send")
+async def admin_send_message(payload: dict, user: dict = Depends(require_perm("can_manage_users"))):
+    to_num = str(payload.get("to") or "").strip()
+    body = str(payload.get("body") or "").strip()
+    channel = "whatsapp" if str(payload.get("channel") or "sms").lower() == "whatsapp" else "sms"
+    inv_name = str(payload.get("invitation_name") or "").strip()
+    if not to_num or not body:
+        raise HTTPException(status_code=400, detail="Recipient phone number and message body are required")
+    conn = get_db()
+    settings = get_settings(conn, include_secrets=True)
+    ok, info = _send_twilio_message(settings, to_num, body, channel)
+    from_num = settings.get("twilio_whatsapp_from") if channel == "whatsapp" else settings.get("twilio_sms_from")
+    conn.execute(
+        """
+        INSERT INTO messages_log (timestamp, direction, channel, from_number, to_number, body, invitation_name, status)
+        VALUES (?, 'outbound', ?, ?, ?, ?, ?, ?)
+        """,
+        (datetime.utcnow().isoformat() + "Z", channel, from_num or "", to_num, body, inv_name, "sent" if ok else f"error: {info[:120]}"),
+    )
+    conn.commit()
+    conn.close()
+    if not ok:
+        raise HTTPException(status_code=400, detail=info)
+    return {"ok": True, "sid": info}
+
+
+@app.post("/api/admin/messages/broadcast")
+async def admin_broadcast_message(payload: dict, user: dict = Depends(require_perm("can_manage_users"))):
+    audience = str(payload.get("audience") or "pending").lower()
+    channel = "whatsapp" if str(payload.get("channel") or "sms").lower() == "whatsapp" else "sms"
+    template = str(payload.get("body") or "").strip()
+    if not template:
+        raise HTTPException(status_code=400, detail="Message text is required")
+
+    conn = get_db()
+    settings = get_settings(conn, include_secrets=True)
+    base_url = (settings.get("primary_url") or "https://www.michoandgigi.com").rstrip("/")
+    invs = conn.execute("SELECT * FROM invitations WHERE phone != '' ORDER BY id ASC").fetchall()
+    sent, failed = 0, 0
+    errors = []
+
+    for inv in invs:
+        guests = conn.execute("SELECT lebanon_rsvp, cleveland_rsvp FROM guests WHERE invitation_id = ?", (inv["id"],)).fetchall()
+        if audience == "lebanon" and not inv["lebanon_invited"]:
+            continue
+        if audience == "cleveland" and not inv["cleveland_invited"]:
+            continue
+        if audience == "pending" and not any(g["lebanon_rsvp"] == "pending" or g["cleveland_rsvp"] == "pending" for g in guests):
+            continue
+        if audience == "attending" and not any(g["lebanon_rsvp"] == "attending" or g["cleveland_rsvp"] == "attending" for g in guests):
+            continue
+
+        msg = template.replace("{name}", inv["invitation_name"]).replace("{rsvp_link}", f"{base_url}/r/{inv['rsvp_code']}")
+        ok, info = _send_twilio_message(settings, inv["phone"], msg, channel)
+        from_num = settings.get("twilio_whatsapp_from") if channel == "whatsapp" else settings.get("twilio_sms_from")
+        conn.execute(
+            """
+            INSERT INTO messages_log (timestamp, direction, channel, from_number, to_number, body, invitation_id, invitation_name, status)
+            VALUES (?, 'outbound', ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (datetime.utcnow().isoformat() + "Z", channel, from_num or "", inv["phone"], msg, inv["id"], inv["invitation_name"], "sent" if ok else f"error: {info[:120]}"),
+        )
+        if ok:
+            sent += 1
+        else:
+            failed += 1
+            if len(errors) < 5:
+                errors.append(f"{inv['invitation_name']}: {info}")
+
+    log_change(conn, user["display_name"], "broadcast", "messages", audience, f"Sent {channel.upper()} broadcast to {audience}: {sent} sent, {failed} failed")
+    conn.commit()
+    conn.close()
+    return {"ok": True, "sent": sent, "failed": failed, "errors": errors}
 
 
 # ---------- Phase 2 Ready Webhooks (WhatsApp / SMS Text-to-RSVP) ----------
